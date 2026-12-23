@@ -1,7 +1,7 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=137755e4f8';
-import { Stage } from './stage.js?v=137755e4f8';
-import { jamo, fromKeys } from './hangul.js?v=137755e4f8';
+import { inflate, Skeleton, Clip } from './clip.js?v=7d71662a76';
+import { Stage } from './stage.js?v=7d71662a76';
+import { jamo, fromKeys } from './hangul.js?v=7d71662a76';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -168,7 +168,7 @@ function advance(dt, now) {
   const beside = !sheet && $('coach').offsetWidth < cv.clientWidth * .7;                  // a phone held sideways: the caption is beside the people, not under them
   const cb = beside ? 0 : clamp((ch - ((sheet || $('coach-body')).getBoundingClientRect().top - top) + 10) / ch, 0, .6), ct = clamp(($('h-name').getBoundingClientRect().bottom - top + 6) / ch, 0, .3);
   const cover = cb - ct, fitV = Math.max(.3, .96 - cb - ct);
-  const d = Math.max(((x1 - x0) / 2 + .16) / (tanH * .90), ((y1 - y0) / 2 + .15) / (tanV * fitV)) + .35 * (z1 - mz);
+  const d = Math.max(((x1 - x0) / 2 + .13) / (tanH * .95), ((y1 - y0) / 2 + .12) / (tanV * fitV)) + .35 * (z1 - mz);
   const k = first ? 1 : 1 - Math.exp(-dt * 2.2);
   for (let r = 0; r < 3; r++) S.tgt[r] += (tgt[r] - S.tgt[r]) * k;
   if (S.autocam) S.dist += (Math.min(6, d) - S.dist) * k;
