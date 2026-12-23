@@ -1,7 +1,7 @@
 // The 3D stage: two skinned people in gi on a mat, one key light with a soft shadow, drawn with WebGL2.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { growHair, STYLES } from './hair.js';
+import { growHair, MID, STYLES } from './hair.js';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -96,17 +96,17 @@ void main(){
     if(face){ red=0.55*exp(-pow(length(vec2(ax-0.040,rpos.z-1.612))/0.022,2.0))+0.5*exp(-pow(length(vec2(ax,rpos.z-1.617))/0.013,2.0)); }
     red+=0.5*smoothstep(0.072,0.082,ax)*step(1.58,rpos.z)*step(rpos.z,1.70)+0.35*step(rpos.z,0.03)+0.30*step(0.52,ax)*smoothstep(0.98,0.90,rpos.z);
     alb*=mix(vec3(1.0),vec3(1.08,0.80,0.74),clamp(red,0.0,1.0));
-    float hc=hairline(rpos.xy), jag=(noise(rpos.xy*420.0+rpos.z*300.0)-0.5)*0.012;
-    if(hairy>0) alb=mix(alb,hairCol*1.3,smoothstep(-0.006,0.010,rpos.z-hc+jag)*0.92*step(ax,0.080+0.02*step(1.685,rpos.z)));
+    float hc=hairline(rpos.xy), root=noise(vec2(rpos.x*1500.0,rpos.y*320.0+rpos.z*320.0));                            // the scalp darkens through short separate hairs, not along a line
+    if(hairy>0){ float in1=smoothstep(-0.013,0.012,rpos.z-hc); alb=mix(alb,hairCol*0.9,clamp(in1*in1*0.65+smoothstep(1.0-in1,1.35-in1,root)*in1*0.7,0.0,0.97)*step(ax,0.080+0.02*step(1.685,rpos.z))); rough=mix(rough,0.9,in1); spec*=1.0-in1; }
     if(face){
       vec2 q=vec2(ax,rpos.z);
       float bx=clamp((ax-0.013)/0.038,0.0,1.0), by=BROWZ+0.0075*sin(bx*2.3)-0.004*bx*bx, bw=mix(0.0050,0.0018,bx*bx);                // eyebrows
-      float br=smoothstep(bw+0.0016,bw-0.0012,abs(rpos.z-by)+(noise(vec2(rpos.x*1400.0,rpos.z*500.0))-0.5)*0.0026)*smoothstep(0.010,0.014,ax)*smoothstep(0.053,0.047,ax);
-      alb=mix(alb,hairCol*1.2,br*0.82);
+      float hs=noise(vec2(ax*1100.0-(rpos.z-by)*700.0,rpos.z*160.0)); float br=smoothstep(bw+0.0022,bw-0.0022,abs(rpos.z-by))*(0.35+0.85*hs)*smoothstep(0.010,0.014,ax)*smoothstep(0.053,0.047,ax);
+      alb=mix(alb,hairCol*1.4,clamp(br,0.0,1.0)*0.85);
       float lash=smoothstep(0.0022,0.0,abs(length((q-vec2(0.0306,1.6470))*vec2(1.0,2.3))-0.0150))*step(1.6470,rpos.z); alb*=1.0-0.35*lash;
       float lip=smoothstep(1.0,0.72,length((q-vec2(0.0,LIPZ))/vec2(0.0255,0.0088))); alb=mix(alb,skinCol*vec3(0.80,0.50,0.47),lip*0.75); alb*=1.0-0.45*lip*smoothstep(0.0012,0.0,abs(rpos.z-LIPZ));
       float jaw=smoothstep(1.606,1.590,rpos.z+0.0)*smoothstep(1.520,1.545,rpos.z); jaw=max(jaw*(1.0-lip),0.8*smoothstep(1.616,1.604,rpos.z)*smoothstep(1.590,1.600,rpos.z)*smoothstep(0.034,0.018,ax)); jaw=max(jaw,smoothstep(0.050,0.062,ax)*smoothstep(1.655,1.63,rpos.z)*smoothstep(0.02,0.0,rpos.y+0.02)*step(1.54,rpos.z));
-      jaw*=smoothstep(-0.015,-0.05,rpos.y); alb=mix(alb,hairCol*1.6,jaw*(1.0-lip)*beard*(0.45+0.75*noise(rpos.xz*900.0+rpos.y*700.0))); } }
+      jaw*=smoothstep(-0.015,-0.05,rpos.y); alb=mix(alb,hairCol*2.0,jaw*(1.0-lip)*beard*(0.45+0.75*noise(rpos.xz*900.0+rpos.y*700.0))); } }
   else if(vmat==4){ float d=length(vec2(abs(rpos.x)-0.0306,rpos.z-1.6478)); alb=mix(vec3(0.012,0.008,0.006),vec3(0.085,0.045,0.022),smoothstep(0.0020,0.0032,d)); alb=mix(alb,vec3(0.40,0.36,0.33),smoothstep(0.0060,0.0072,d)); alb*=mix(1.0,0.35,smoothstep(1.6485,1.6525,rpos.z)); rough=0.12; spec=0.09; }
   else if(vmat==1){ h=weave(uv); alb=giCol*mix(0.97,0.86+0.18*h,fine); sheen=0.3; amt=0.55;
     float e=vex.x; groove=max(line(e,0.0045,0.0010),line(e,0.0215,0.0010));              // two rows of stitching along every hem and cuff
@@ -167,32 +167,28 @@ void main(){
 }`;
 
 const HAIR_V = HEAD + `
-uniform mat4 viewProj; uniform mat4 bone; layout(location=0) in vec3 pos; layout(location=1) in vec3 nor; layout(location=2) in vec3 tan; layout(location=3) in vec3 uv;
-out vec3 wpos; out vec3 wnor; out vec3 wtan; out vec3 st; out vec3 rpos;
-void main(){ vec4 w=bone*vec4(pos,1.0); wpos=w.xyz; wnor=mat3(bone)*nor; wtan=mat3(bone)*tan; st=uv; rpos=pos; gl_Position=viewProj*w; }`;
-
-const HAIR_CUT = `
-float hash(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5); }
-float strand(float x){ float i=floor(x),f=fract(x); f=f*f*(3.0-2.0*f); return mix(hash(vec2(i,7.0)),hash(vec2(i+1.0,7.0)),f); }
-bool cut(vec3 st){ float s=strand(st.y*9.0+st.z*311.0); float edge=abs(st.y*2.0-1.0); return st.x>0.62+0.38*s || edge>0.55+0.6*s; }   // locks fray at the tip and the sides
-`;
-const HAIR_DF = HEAD + `in vec3 st; out vec4 c;` + HAIR_CUT + `void main(){ if(cut(st)) discard; c=vec4(1.0); }`;
+uniform mat4 viewProj; uniform mat4 bone; uniform vec4 from; uniform vec2 thick;   // from: the camera (w 1) or the direction of the light (w 0); thick: strand width, size of a pixel at one metre
+layout(location=0) in vec3 pos; layout(location=1) in vec4 tan; layout(location=2) in vec4 par;   // par: place along the strand, strand number, how far out in the hair
+out vec3 wpos; out vec3 wnor; out vec3 wtan; out vec4 st;
+void main(){ vec4 w=bone*vec4(pos,1.0); wtan=mat3(bone)*tan.xyz; wnor=mat3(bone)*normalize(pos-vec3(${MID}));
+  vec3 d=from.w>0.5?from.xyz-w.xyz:from.xyz; float real=thick.x*mix(1.0,0.35,smoothstep(0.55,1.0,par.x)), wide=max(real,from.w>0.5?length(d)*thick.y*0.9:real);
+  w.xyz+=normalize(cross(wtan,d)+1e-6)*tan.w*wide*0.5; wpos=w.xyz; st=vec4(par.xyz,real/wide); gl_Position=viewProj*w; }`;
+const HAIR_DF = HEAD + `out vec4 c; void main(){ c=vec4(1.0); }`;
 const HAIR_F = HEAD + `
-in vec3 wpos; in vec3 wnor; in vec3 wtan; in vec3 st; in vec3 rpos; uniform vec3 hairCol; uniform int who; out vec4 frag;
-` + LIGHT + HAIR_CUT + `
+in vec3 wpos; in vec3 wnor; in vec3 wtan; in vec4 st; uniform vec3 hairCol; uniform int who; uniform int soft; out vec4 frag;
+` + LIGHT + `
 void main(){
-  if(cut(st)) discard;
-  vec3 V=normalize(eye-wpos), N=normalize(wnor); if(dot(N,V)<0.0) N=-N;
-  float fine=1.0-smoothstep(0.25,0.8,fwidth(st.y)*16.0), s=mix(0.5,strand(st.y*16.0+st.z*173.0),fine);
-  vec3 T=normalize(wtan+N*(s-0.5)*0.5), L=normalize(keyDir), H=normalize(L+V);
-  float sh=shadow(wpos,N); int o0=who==0?18:0; float ao=capAO(wpos,N,o0,o0+18)*mix(0.30,1.0,smoothstep(0.0,0.75,st.x)); ao*=mix(0.62,1.0,smoothstep(0.0,0.30,wpos.z));
-  vec3 alb=hairCol*(0.55+0.75*s)*(0.85+0.35*fract(st.z*7.3))*mix(0.55,1.15,st.x);
-  float tl=dot(T,L), th=dot(T,H), dif=mix(max(dot(N,L),0.0),sqrt(max(1.0-tl*tl,0.0)),0.45);
-  float s1=pow(sqrt(max(1.0-th*th,0.0)),70.0), t2=th+0.12, s2=pow(sqrt(max(1.0-t2*t2,0.0)),18.0);
-  vec3 key=vec3(1.0,0.965,0.91)*2.0; vec3 col=alb*key*dif*sh*0.85*mix(0.6,1.0,st.x);
-  col+=key*sh*(vec3(0.030)*s1+hairCol*0.55*s2)*(0.4+0.9*s)*smoothstep(-0.1,0.4,dot(N,L))*ao;
-  vec3 L3=normalize(vec3(-0.4,0.8,0.55)); float tb=dot(T,normalize(L3+V)); col+=vec3(0.55,0.65,0.8)*(0.02+hairCol*0.8)*pow(max(1.0-tb*tb,0.0),14.0)*max(dot(N,L3),0.0)*ao;
-  col+=alb*mix(vec3(0.20,0.20,0.22),vec3(0.55,0.58,0.63),N.z*0.5+0.5)*ao; frag=vec4(tone(col),1.0);
+  float a=mix(1.0,clamp(st.w*1.6+0.25,0.0,1.0),smoothstep(0.55,1.0,st.z))*(1.0-0.5*smoothstep(0.8,1.0,st.x)), id=st.y, s=id;      // seen from afar the inner hair stays solid and only the outermost strands thin out
+  vec3 V=normalize(eye-wpos), N=normalize(wnor); if(dot(N,V)<0.0) N=normalize(N-1.6*dot(N,V)*V);
+  vec3 T=normalize(wtan), L=normalize(keyDir), H=normalize(L+V);
+  float sh=mix(0.25,1.0,shadow(wpos+N*0.006,N)); int o0=who==0?18:0; float ao=capAO(wpos,N,o0,o0+18)*mix(0.10,1.0,smoothstep(0.05,0.95,st.z)); ao*=mix(0.62,1.0,smoothstep(0.0,0.30,wpos.z));
+  vec3 alb=hairCol*(0.5+1.0*s);
+  float tl=dot(T,L), dif=max(dot(N,L)*0.75+0.25,0.0)*mix(1.0,sqrt(max(1.0-tl*tl,0.0)),0.6), jit=(fract(id*37.0)-0.5)*0.20;
+  float t1=dot(T,H)-0.06+jit, t2=dot(T,H)+0.13+jit, s1=pow(max(1.0-t1*t1,0.0),110.0), s2=pow(max(1.0-t2*t2,0.0),22.0), face=smoothstep(-0.15,0.55,dot(N,L));
+  vec3 key=vec3(1.0,0.965,0.91)*2.0, gloss=vec3(0.030)*s1+(hairCol*1.7+0.004)*s2;                       // a white shine on the surface and a coloured one from inside the hair
+  vec3 col=(alb*dif*0.80+gloss*(0.35+0.9*s)*face)*key*sh*mix(0.35,1.0,ao);
+  vec3 L3=normalize(vec3(-0.4,0.8,0.55)), H3=normalize(L3+V); float t3=dot(T,H3)+jit; col+=vec3(0.55,0.65,0.8)*(0.010+hairCol*0.8)*pow(max(1.0-t3*t3,0.0),26.0)*max(dot(N,L3)+0.1,0.0)*ao*1.3;
+  col+=alb*mix(vec3(0.16,0.16,0.18),vec3(0.50,0.53,0.58),N.z*0.5+0.5)*ao; frag=vec4(tone(col),soft==1?a:1.0);
 }`;
 
 // The patches sewn on the gi, drawn once into a texture: red is thread, green is the patch cloth, blue is the accent colour.
@@ -256,7 +252,7 @@ void main(){
   frag=vec4(col,1.0);
 }`;
 
-const HAIR_COL = [[.040, .024, .015], [.016, .013, .012]], BEARD = [.55, .12];   // used when a look names no hair of its own
+const HAIR_COL = [[.0165, .0088, .0052], [.0085, .0075, .0075]], BEARD = [.55, .12];   // used when a look names no hair of its own
 
 export const BG = [0.035, 0.038, 0.045];
 const MAT = [[.33, .20, .016], [.022, .07, .25], [.022, .026, .032]];   // combat area, safety area, hall floor
@@ -318,8 +314,10 @@ export class Stage {
     attr(0, new Float32Array([-14, -14, 0, 14, -14, 0, 14, 14, 0, -14, -14, 0, 14, 14, 0, -14, 14, 0]), 3, gl.FLOAT, false, 12);
     this.locks = {};
     for (const s of Object.keys(STYLES)) {
-      const hd = fig.names.indexOf('head'), h = growHair(P, Nq, T, i => mt[i * 4] === 0 && ji[i * 4] === hd && P[i * 3 + 2] > 1.56, s), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-      [h.pos, h.nor, h.tan, h.uv].forEach((d, i) => attr(i, d, 3, gl.FLOAT, false, 12)); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, h.idx, gl.STATIC_DRAW); this.locks[s] = { vao, n: h.idx.length };
+      const hd = fig.names.indexOf('head'), h = growHair(P, T, i => mt[i * 4] === 0 && ji[i * 4] === hd && P[i * 3 + 2] > 1.56, s), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      attr(0, h.buf, 3, gl.FLOAT, false, 20);
+      for (const [i, at] of [[1, 12], [2, 16]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.BYTE, true, 20, at); }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, h.idx, gl.STATIC_DRAW); this.locks[s] = { vao, strands: STYLES[s].tufts * STYLES[s].per, per: STYLES[s].seg * 6, width: h.width };
     }
     gl.bindVertexArray(null);
     this.look = [{ skin: [.47, .275, .185], gi: [.56, .555, .53], belt: [.03, .085, .30], bar: [.01, .01, .012], grau: 2 },
@@ -330,6 +328,7 @@ export class Stage {
     let pa; try { pa = patchAtlas(); } catch (e) { pa = document.createElement('canvas'); pa.width = pa.height = 4; pa.getContext('2d').fillRect(0, 0, 4, 4); }   // without patches rather than without a picture
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pa); gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.soft = gl.getParameter(gl.SAMPLES) > 1;                                 // with several samples per pixel strands can end softly
     const [cn, ct] = creaseTile(); this.ctex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.ctex); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, cn, cn, cn, 0, gl.RGBA, gl.UNSIGNED_BYTE, ct); gl.generateMipmap(gl.TEXTURE_3D);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     this.quality(2);
@@ -370,9 +369,11 @@ export class Stage {
     });
     return w;
   }
-  drawHair(pr, M, p, extra) {
+  // part: share of the strands to draw; the rest is made up for by wider ones
+  drawHair(pr, M, p, from, pixel, part) {
     const s = this.look[p].hair ?? ['curly', 'short'][p], k = this.locks[s], gl = this.gl; if (!k) return;
-    gl.uniformMatrix4fv(pr.u.bone, false, M, (p * this.nb + this.fig.names.indexOf('head')) * 16, 16); if (extra) extra(); gl.bindVertexArray(k.vao); gl.drawElements(gl.TRIANGLES, k.n, gl.UNSIGNED_SHORT, 0);
+    gl.uniformMatrix4fv(pr.u.bone, false, M, (p * this.nb + this.fig.names.indexOf('head')) * 16, 16); gl.uniform4fv(pr.u.from, from); gl.uniform2f(pr.u.thick, k.width / Math.sqrt(part), pixel);
+    gl.bindVertexArray(k.vao); gl.drawElements(gl.TRIANGLES, Math.floor(k.strands * part) * k.per, gl.UNSIGNED_INT, 0);
   }
   // level 2: full shadow detail, 1: lighter (phones that drop frames), 0: lightest
   quality(level) {
@@ -410,7 +411,7 @@ export class Stage {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sfbo); gl.viewport(0, 0, this.sres, this.sres); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.viewProj, false, lightVP); foldTex(this.depth); gl.bindVertexArray(this.vao);
     for (let p = 0; p < people; p++) { gl.uniformMatrix4fv(this.depth.u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(this.depth.u.fold, this.fw[p]); gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0); }
-    gl.useProgram(this.hairDepth.p); gl.uniformMatrix4fv(this.hairDepth.u.viewProj, false, lightVP); for (let p = 0; p < people; p++) this.drawHair(this.hairDepth, M, p);
+    gl.useProgram(this.hairDepth.p); gl.uniformMatrix4fv(this.hairDepth.u.viewProj, false, lightVP); for (let p = 0; p < people; p++) this.drawHair(this.hairDepth, M, p, [k[0], k[1], k[2], 0], 0, .25);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clearColor(BG[0], BG[1], BG[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.stex);
@@ -429,7 +430,10 @@ export class Stage {
       gl.uniform3fv(u.skinCol, l.skin); gl.uniform3fv(u.giCol, l.gi); gl.uniform3fv(u.beltCol, l.belt); gl.uniform3fv(u.barCol, l.bar);
       gl.uniform4fv(u.glow, glow, p * 16, 16); gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
     }
-    common(this.hair); for (let p = 0; p < people; p++) this.drawHair(this.hair, M, p, () => { gl.uniform1i(this.hair.u.who, p); gl.uniform3fv(this.hair.u.hairCol, this.look[p].hairCol ?? HAIR_COL[p]); });
+    common(this.hair); gl.uniform1i(this.hair.u.soft, this.soft ? 1 : 0); if (this.soft) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    for (let p = 0; p < people; p++) { gl.uniform1i(this.hair.u.who, p); gl.uniform3fv(this.hair.u.hairCol, this.look[p].hairCol ?? HAIR_COL[p]); const m = (p * nb + this.fig.names.indexOf('head')) * 16, far = Math.hypot(...[0, 1, 2].map(r => M[m + r] * MID[0] + M[m + 4 + r] * MID[1] + M[m + 8 + r] * MID[2] + M[m + 12 + r] - cam.eye[r])), pixel = 2 * cam.tanV / h;
+      this.drawHair(this.hair, M, p, [...cam.eye, 1], pixel, Math.min([.45, .7, 1][this.level], Math.max(.3, .0012 / (far * pixel)))); /* the smaller the head on the screen, the fewer strands it takes */ }
+    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.bindVertexArray(null);
   }
 }
