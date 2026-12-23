@@ -1,7 +1,7 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=dacfe6f49c';
-import { Stage } from './stage.js?v=dacfe6f49c';
-import { jamo, fromKeys } from './hangul.js?v=dacfe6f49c';
+import { inflate, Skeleton, Clip } from './clip.js?v=c3e7d7eee7';
+import { Stage } from './stage.js?v=c3e7d7eee7';
+import { jamo, fromKeys } from './hangul.js?v=c3e7d7eee7';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -168,14 +168,15 @@ function advance(dt, now) {
   const ch = Math.max(1, cv.clientHeight), top = cv.getBoundingClientRect().top;
   const sheet = compact.matches ? [$('opt'), $('look')].find(x => !x.hidden) : null;      // on a phone an open settings sheet covers more than the caption
   const beside = !sheet && $('coach').offsetWidth < cv.clientWidth * .7;                  // a phone held sideways: the caption is beside the people, not under them
-  const cb = beside ? 0 : clamp((ch - ((sheet || $('coach-body')).getBoundingClientRect().top - top) + 10) / ch, 0, .6), ct = clamp(($('h-name').getBoundingClientRect().bottom - top + 6) / ch, 0, .3);
+  const cb = beside ? .03 : clamp((ch - ((sheet || $('coach-body')).getBoundingClientRect().top - top) + 10) / ch, 0, .6), ct = clamp(($('h-name').getBoundingClientRect().bottom - top + 6) / ch, 0, .3);
   const cover = cb - ct, fitV = Math.max(.3, .96 - cb - ct);
-  const d = Math.max(((x1 - x0) / 2 + .04) / (tanH * .95), ((y1 - y0) / 2 + .03) / (tanV * fitV)) + .35 * (z1 - mz);
+  const side = beside ? clamp($('coach').offsetWidth / Math.max(1, cv.clientWidth), 0, .6) : 0;   // sideways, the people go into the part of the screen that the caption leaves free
+  const d = Math.max(((x1 - x0) / 2 + .04) / (tanH * .95 * (1 - side)), ((y1 - y0) / 2 + .03) / (tanV * fitV)) + .35 * (z1 - mz);
   const k = first ? 1 : 1 - Math.exp(-dt * 2.2);
   for (let r = 0; r < 3; r++) S.tgt[r] += (tgt[r] - S.tgt[r]) * k;
   if (S.autocam) S.dist += (Math.min(6, d) - S.dist) * k;
   S.snap = false;
-  const at = [0, 1, 2].map(r => S.tgt[r] + S.pan[r]), eye = [0, 1, 2].map(r => at[r] + S.dist * fw[r]); eye[2] = Math.max(eye[2], .06);
+  const at = [0, 1, 2].map(r => S.tgt[r] + S.pan[r] - rt[r] * side * S.dist * tanH), eye = [0, 1, 2].map(r => at[r] + S.dist * fw[r]); eye[2] = Math.max(eye[2], .06);
   S.cam = { eye, at, tanH, tanV, shiftY: cover };
   return true;
 }
