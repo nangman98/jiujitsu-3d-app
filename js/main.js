@@ -1,7 +1,7 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=bfc00b722b';
-import { Stage } from './stage.js?v=bfc00b722b';
-import { jamo, fromKeys } from './hangul.js?v=bfc00b722b';
+import { inflate, Skeleton, Clip } from './clip.js?v=12a2de9f5b';
+import { Stage } from './stage.js?v=12a2de9f5b';
+import { jamo, fromKeys } from './hangul.js?v=12a2de9f5b';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -32,7 +32,9 @@ const ALIAS = { triangle: '삼각조르기 세모조르기', cross_collar: '기�
 const KINDS = ['고칠 점', '추가할 기술', '그 밖에'];
 const MEMO_HINT = ['동작이 어색한 곳이나 설명이 틀린 곳을 적어 주세요', '넣고 싶은 기술 이름과 아는 만큼의 순서를 적어 주세요', '바라는 점을 자유롭게 적어 주세요'];
 const VIEWS = { side: [-90, 12], opp: [90, 18], top: [-90, 86] };
-const FIT = ['pelvis', 'spine_03', 'head', ...['hand_', 'lowerarm_', 'calf_', 'foot_', 'ball_', 'middle_03_'].flatMap(k => [k + 'l', k + 'r'])];
+const FIT = ['pelvis', 'spine_03', 'head', ...['upperarm_', 'thigh_', 'hand_', 'lowerarm_', 'calf_', 'foot_', 'ball_', 'middle_03_'].flatMap(k => [k + 'l', k + 'r'])];
+// the picture is fitted to the bodies, not to their joints: how much body there is around each point (m), and how far along its bone the point sits
+const FITR = { pelvis: [.17, 0], spine_03: [.2, 1], head: [.15, .5], upperarm: [.08, 0], thigh: [.1, 0], calf: [.07, 0], lowerarm: [.06, 0], hand: [.05, 0], foot: [.06, 0], ball: [.04, 0], middle_03: [.02, 0] };
 const compact = matchMedia('(max-width: 820px), (max-height: 520px)');
 
 const S = {
@@ -151,12 +153,12 @@ function advance(dt, now) {
   if (S.spin && !S.drag) { S.goal = null; S.az += dt * 14; }
   const a = rad(S.az), e = rad(S.el), fw = [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)], rt = [-Math.sin(a), Math.cos(a), 0];
   const up = [fw[1] * rt[2] - fw[2] * rt[1], fw[2] * rt[0] - fw[0] * rt[2], fw[0] * rt[1] - fw[1] * rt[0]];
-  if (!fitIdx) fitIdx = FIT.map(n => fig.names.indexOf(n));
-  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z1 = -1e9, zs = 0, n = 0; const H = skel.head;
-  for (let w = 0; w < (S.solo ? 1 : 2); w++) for (const j of fitIdx) {
-    const m = (w * fig.names.length + j) * 16, P = [0, 1, 2].map(r => M[m + r] * H[j * 3] + M[m + 4 + r] * H[j * 3 + 1] + M[m + 8 + r] * H[j * 3 + 2] + M[m + 12 + r]);
+  if (!fitIdx) fitIdx = FIT.map(n => { const j = fig.names.indexOf(n), [r, f] = FITR[n.replace(/_[lr]$/, '')]; return [j, r, [0, 1, 2].map(a => skel.head[j * 3 + a] + (skel.tail[j * 3 + a] - skel.head[j * 3 + a]) * f)]; });
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z1 = -1e9, zs = 0, n = 0;
+  for (let w = 0; w < (S.solo ? 1 : 2); w++) for (const [j, br, h] of fitIdx) {
+    const m = (w * fig.names.length + j) * 16, P = [0, 1, 2].map(r => M[m + r] * h[0] + M[m + 4 + r] * h[1] + M[m + 8 + r] * h[2] + M[m + 12 + r]);
     const x = P[0] * rt[0] + P[1] * rt[1], y = P[0] * up[0] + P[1] * up[1] + P[2] * up[2], z = P[0] * fw[0] + P[1] * fw[1] + P[2] * fw[2];
-    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z1 = Math.max(z1, z); zs += z; n++;
+    x0 = Math.min(x0, x - br); x1 = Math.max(x1, x + br); y0 = Math.min(y0, y - br); y1 = Math.max(y1, y + br); z1 = Math.max(z1, z); zs += z; n++;
   }
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = zs / n, tgt = [0, 1, 2].map(r => rt[r] * mx + up[r] * my + fw[r] * mz);
   const cv = stage.canvas, asp = cv.width / Math.max(1, cv.height);
@@ -168,7 +170,7 @@ function advance(dt, now) {
   const beside = !sheet && $('coach').offsetWidth < cv.clientWidth * .7;                  // a phone held sideways: the caption is beside the people, not under them
   const cb = beside ? 0 : clamp((ch - ((sheet || $('coach-body')).getBoundingClientRect().top - top) + 10) / ch, 0, .6), ct = clamp(($('h-name').getBoundingClientRect().bottom - top + 6) / ch, 0, .3);
   const cover = cb - ct, fitV = Math.max(.3, .96 - cb - ct);
-  const d = Math.max(((x1 - x0) / 2 + .13) / (tanH * .95), ((y1 - y0) / 2 + .12) / (tanV * fitV)) + .35 * (z1 - mz);
+  const d = Math.max(((x1 - x0) / 2 + .04) / (tanH * .95), ((y1 - y0) / 2 + .03) / (tanV * fitV)) + .35 * (z1 - mz);
   const k = first ? 1 : 1 - Math.exp(-dt * 2.2);
   for (let r = 0; r < 3; r++) S.tgt[r] += (tgt[r] - S.tgt[r]) * k;
   if (S.autocam) S.dist += (Math.min(6, d) - S.dist) * k;
