@@ -1,7 +1,19 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js';
-import { Stage } from './stage.js';
-import { jamo, fromKeys } from './hangul.js';
+import { inflate, Skeleton, Clip } from './clip.js?v=137755e4f8';
+import { Stage } from './stage.js?v=137755e4f8';
+import { jamo, fromKeys } from './hangul.js?v=137755e4f8';
+
+// The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
+// files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
+const VER = new URL(import.meta.url).searchParams.get('v') || '', ver = (u) => VER ? `${u}?v=${VER}` : u;
+async function fresh() {
+  if (!VER) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+    const v = String((await r.json()).v || '');
+    if (/^\w+$/.test(v) && v !== VER && sessionStorage.getItem('oss-moved') !== v) { sessionStorage.setItem('oss-moved', v); location.replace(location.pathname + '?v=' + v); }
+  } catch { /* offline, or storage is closed: keep what is open */ }
+}
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -51,7 +63,7 @@ function savePrefs() {
 
 // ---------- data ----------
 async function loadClip(id) {
-  if (!clips.has(id)) clips.set(id, inflate(`data/anim/${id}.json`).then(b => new Clip(b)).catch(e => { clips.delete(id); throw e; }));
+  if (!clips.has(id)) clips.set(id, inflate(ver(`data/anim/${id}.json`)).then(b => new Clip(b)).catch(e => { clips.delete(id); throw e; }));
   return clips.get(id);
 }
 function index() {
@@ -464,10 +476,11 @@ function bind() {
 // ---------- start ----------
 async function start(saved) {
   saved = saved || {};
+  fresh(); document.addEventListener('visibilitychange', () => { if (!document.hidden) fresh(); }); addEventListener('pageshow', (e) => { if (e.persisted) fresh(); });
   roleLabels(); loadPrefs(); bind(); veil('3D 모델을 불러오는 중');
   try {
     const json = (u) => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
-    const [cat, motion, f, buf] = await Promise.all([json('data/catalog.json'), json('data/motion.json'), json('data/figure.json'), inflate('data/figure.z.json')]);
+    const [cat, motion, f, buf] = await Promise.all([json(ver('data/catalog.json')), json(ver('data/motion.json')), json(ver('data/figure.json')), inflate(ver('data/figure.z.json'))]);
     S.cats = cat.categories; S.techs = cat.techniques; S.motion = motion; fig = f;
     stage = new Stage($('gl'), fig, buf); skel = new Skeleton(fig); M = new Float32Array(2 * fig.names.length * 16);
     if (compact.matches && matchMedia('(pointer: coarse)').matches) stage.quality(1);
