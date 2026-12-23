@@ -358,11 +358,16 @@ async function connectStore() {
 
 // ---------- Mac app: the Claude desktop app can install this page as an app with its own window and icon ----------
 function iconUrl() {
+  // the same picture as the home screen icon: a gi collar with OSS between the lapels, and a black belt
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-  g.fillStyle = '#0b0c0f'; g.beginPath(); if (g.roundRect) g.roundRect(0, 0, 256, 256, 56); else g.rect(0, 0, 256, 256); g.fill(); g.clip();
-  g.fillStyle = '#f4f3ee'; g.font = '900 104px "Pretendard Variable", Pretendard, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('OSS', 128, 110);
-  g.fillStyle = '#ff5a2b'; g.fillRect(0, 179, 256, 26); g.fillStyle = '#0b0c0f'; g.fillRect(154, 179, 56, 26);                                                          // belt and rank bar
-  g.fillStyle = '#f4f3ee'; for (const x of [166, 180, 194]) g.fillRect(x, 179, 4, 26);
+  g.fillStyle = '#f1efe8'; g.beginPath(); if (g.roundRect) g.roundRect(0, 0, 256, 256, 56); else g.rect(0, 0, 256, 256); g.fill(); g.clip();
+  g.fillStyle = '#0b0c0f'; g.beginPath(); g.moveTo(-26, -20); g.lineTo(282, -20); g.lineTo(128, 159); g.closePath(); g.fill();
+  g.fillStyle = '#f4f3ee'; g.font = '900 58px "Pretendard Variable", Pretendard, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('OSS', 128, 58);
+  g.lineCap = 'butt'; g.lineWidth = 22;
+  g.strokeStyle = '#e3dfd3'; g.beginPath(); g.moveTo(282, -20); g.lineTo(93, 200); g.stroke(); g.strokeStyle = '#fbfaf6'; g.lineWidth = 19; g.stroke();
+  g.lineWidth = 22; g.strokeStyle = '#d6d1c4'; g.beginPath(); g.moveTo(-26, -20); g.lineTo(163, 200); g.stroke(); g.strokeStyle = '#fbfaf6'; g.lineWidth = 19; g.stroke();
+  g.fillStyle = '#0b0c0f'; g.fillRect(0, 182, 256, 41); g.fillStyle = '#d32a1e'; g.fillRect(148, 182, 72, 41);
+  g.fillStyle = '#f4f3ee'; for (const x of [164, 182, 200]) g.fillRect(x, 182, 5, 41);
   return c.toDataURL('image/png');
 }
 async function connectDesktop() {
