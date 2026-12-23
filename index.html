@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주짓수 3D 연습</title>
+<meta name="claude:search" content="주짓수 기술을 도복 입은 두 사람의 3D 동작으로 천천히 보여 주는 연습 앱. 새우빼기, 이스케이프, 가드, 초크, 관절기, 테이크다운을 배우는 순서대로 고르고, 포인트별로 멈추거나 느리게 돌려 보며 시점을 바꾼다. 어두운 화면에 3D 매트와 기술 목록이 있다. BJJ, Brazilian jiu-jitsu technique viewer.">
+<meta name="description" content="주짓수 기술을 도복 입은 두 사람의 3D 동작으로 천천히 보여 주는 연습 앱">
+<meta property="og:type" content="website">
+<meta property="og:title" content="주짓수 3D 연습">
+<meta property="og:description" content="주짓수 기술을 두 사람의 3D 동작으로 천천히 돌려 보는 연습 앱">
+<meta property="og:url" content="https://nangman98.github.io/jiujitsu-3d-app/">
+<meta property="og:image" content="https://nangman98.github.io/jiujitsu-3d-app/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#090a0b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="주짓수 3D">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <aside class="rail" id="rail" aria-label="기술 목록">
+    <div class="rail-head">
+      <h1>주짓수 3D 연습</h1>
+      <span class="count" id="count"></span>
+      <button type="button" class="btn small" id="install" hidden>앱으로 설치</button>
+      <button type="button" class="btn small" id="rail-close">닫기</button>
+    </div>
+    <input id="q" class="search" type="search" placeholder="기술 이름 검색" aria-label="기술 이름 검색" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <div class="chips" id="chips" role="group" aria-label="분류"></div>
+    <div class="list" id="list"></div>
+    <div class="rail-foot">
+      <button type="button" class="btn line" id="memo-open">메모 남기기</button>
+      <button type="button" class="btn" id="add-open">내 기술 추가</button>
+      <p class="rail-note">동작은 공개된 교본과 자료를 보고 만들었고, 아직 지도자 검수를 받지 않았습니다. 실제 연습은 지도자와 함께 하세요.</p>
+      <p class="rail-note" id="credit">© 2026 주짓수 3D 연습. 무단 복제와 재배포를 금합니다.</p>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="bar">
+      <button type="button" class="btn" id="rail-open">기술 목록</button>
+      <span class="bar-gap"></span>
+      <button type="button" class="btn js-memo">메모</button>
+      <button type="button" class="btn js-look">도복·띠</button>
+    </div>
+
+    <div class="stage" id="stage">
+      <canvas id="gl" aria-label="두 사람이 기술을 보여 주는 3D 화면"></canvas>
+      <div class="veil" id="veil">불러오는 중</div>
+    </div>
+
+    <div class="below">
+      <header class="head">
+        <div class="head-row">
+          <div class="pills"><span class="pill cat" id="h-cat"></span><span class="pill belt" id="h-belt"></span></div>
+          <div class="hop compact-only">
+            <button type="button" class="btn small" id="tech-prev" aria-label="이전 기술">이전</button>
+            <button type="button" class="btn small" id="tech-next" aria-label="다음 기술">다음</button>
+          </div>
+        </div>
+        <h2 id="h-name"></h2>
+        <p class="en" id="h-en"></p>
+        <p class="desc" id="h-desc"></p>
+      </header>
+
+      <section class="coach" id="coach" aria-live="polite">
+        <div id="coach-3d">
+          <div class="point"><span class="tag" id="c-tag">POINT 01</span><h3 id="c-title"></h3><button type="button" class="btn small fold" id="b-fold" aria-expanded="true" aria-controls="c-text">접기</button></div>
+          <p class="text" id="c-text"></p>
+          <div class="timeline" id="tl" role="slider" aria-label="재생 위치" tabindex="0">
+            <div class="track"><div class="fill" id="tl-fill"></div></div>
+            <div class="keys" id="tl-keys"></div>
+          </div>
+          <div class="controls" id="controls">
+            <div class="group">
+              <button type="button" class="ib" id="b-prev" aria-label="이전 포인트"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="2.6" height="14" rx="1"/><path d="M19 5.5v13L9 12z"/></svg></button>
+              <button type="button" class="ib primary" id="b-play" aria-label="재생 또는 멈춤"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="b-play-icon" d=""/></svg></button>
+              <button type="button" class="ib" id="b-next" aria-label="다음 포인트"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="16.4" y="5" width="2.6" height="14" rx="1"/><path d="M5 5.5v13L15 12z"/></svg></button>
+            </div>
+            <div class="group seg" id="speeds" role="group" aria-label="속도">
+              <button type="button" data-speed="0.25">¼배속</button><button type="button" data-speed="0.5">½배속</button><button type="button" data-speed="1">보통</button>
+            </div>
+            <button type="button" class="tg" id="b-mirror" aria-pressed="false">좌우 반전</button>
+            <div class="group seg views" id="views" role="group" aria-label="시점">
+              <span class="lbl">시점</span>
+              <button type="button" data-view="auto">자동</button><button type="button" data-view="side">옆</button><button type="button" data-view="opp">반대</button><button type="button" data-view="top">위</button><button type="button" data-view="spin">회전</button>
+            </div>
+          </div>
+        </div>
+        <div id="coach-text" hidden>
+          <p class="soon" id="c-soon">3D 동작은 준비 중이에요. 순서를 먼저 익혀 보세요</p>
+          <ol class="steps" id="c-steps"></ol>
+          <button type="button" class="btn small" id="mine-del" hidden>이 기술 지우기</button>
+        </div>
+        <p class="disclaim">자세는 지도자 검수 전입니다. 참고용으로 봐 주세요.</p>
+      </section>
+    </div>
+
+  </main>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+
+<section class="sheet look" id="look" hidden role="dialog" aria-labelledby="look-h">
+  <div class="sheet-head"><h3 id="look-h">도복·띠 고르기</h3><button type="button" class="btn small" data-close>닫기</button></div>
+  <div id="look-body"></div>
+</section>
+
+<section class="sheet modal" id="memo" hidden role="dialog" aria-labelledby="memo-h">
+  <div class="sheet-head"><h3 id="memo-h">메모 남기기</h3><button type="button" class="btn small" data-close>닫기</button></div>
+  <p class="hint" id="memo-where"></p>
+  <div class="chips kinds" id="memo-kinds" role="radiogroup" aria-label="메모 종류"></div>
+  <textarea id="memo-text" rows="5" maxlength="1000" aria-label="메모 내용"></textarea>
+  <div class="row"><span class="note" id="memo-note" role="status"></span><button type="button" class="btn primary" id="memo-save">저장</button></div>
+  <p class="fine" id="memo-fine"></p>
+  <ul class="memos" id="memo-list"></ul>
+</section>
+
+<section class="sheet modal" id="add" hidden role="dialog" aria-labelledby="add-h">
+  <div class="sheet-head"><h3 id="add-h">내 기술 추가</h3><button type="button" class="btn small" data-close>닫기</button></div>
+  <p class="hint" id="add-hint">이름과 순서를 적으면 목록에 바로 들어갑니다. 3D 동작이 필요하면 메모에 남겨 주세요.</p>
+  <label class="field" for="add-ko">기술 이름<input id="add-ko" type="text" maxlength="40" autocomplete="off"></label>
+  <label class="field" for="add-en">영어 이름 (없어도 됩니다)<input id="add-en" type="text" maxlength="60" autocomplete="off"></label>
+  <label class="field" for="add-cat">분류<select id="add-cat"></select></label>
+  <label class="field" for="add-desc">한 줄 설명<input id="add-desc" type="text" maxlength="80" autocomplete="off"></label>
+  <label class="field" for="add-steps">순서 (한 줄에 한 동작씩)<textarea id="add-steps" rows="4" maxlength="600"></textarea></label>
+  <div class="row"><span class="note" id="add-note" role="status"></span><button type="button" class="btn primary" id="add-save">목록에 넣기</button></div>
+</section>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
