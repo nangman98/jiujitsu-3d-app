@@ -1,6 +1,6 @@
 {
- "name": "주짓수 3D 연습",
- "short_name": "주짓수 3D",
+ "name": "OSS 주짓수 3D",
+ "short_name": "OSS",
  "description": "주짓수 기술을 두 사람의 3D 동작으로 천천히 보여 주는 연습 앱",
  "lang": "ko",
  "start_url": "./",

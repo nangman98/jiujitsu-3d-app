@@ -1,4 +1,4 @@
-// 주짓수 3D 연습: technique list, playback, camera, look picker, memos.
+// OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
 import { inflate, Skeleton, Clip } from './clip.js';
 import { Stage } from './stage.js';
 import { jamo, fromKeys } from './hangul.js';
@@ -27,7 +27,7 @@ const S = {
   cats: [], techs: [], byId: new Map(), motion: {}, cur: null, clip: null, steps: [], ktimes: [], load: 0,
   t: 0, playing: true, speed: .5, mirror: false, autocam: true, spin: false, step: 0,
   az: -50, el: 26, dist: 3, goal: null, tgt: [0, 0, .5], pan: [0, 0, 0], snap: true, drag: null, wake: 0,
-  filter: 'all', query: '', kind: 0, fold: null,
+  filter: 'all', query: '', kind: 0, hinted: false,
   look: { A: { gi: 0, belt: 1, grau: 2 }, B: { gi: 2, belt: 2, grau: 1 } },
   maxDpr: 2,
 };
@@ -39,14 +39,14 @@ function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem('bjj3d') || '{}');
     for (const w of 'AB') for (const [k, n] of [['gi', GI.length], ['belt', BELT.length], ['grau', 5]]) { const v = p.look?.[w]?.[k]; if (Number.isInteger(v) && v >= 0 && v < n) S.look[w][k] = v; }
-    if ([.25, .5, 1].includes(p.speed)) S.speed = p.speed;
+    if ([.25, .5, 1, 2].includes(p.speed)) S.speed = p.speed;
     S.last = typeof p.last === 'string' ? p.last : null;
-    if (typeof p.fold === 'boolean') S.fold = p.fold;
+    S.hinted = p.hinted === true;
     store.local.memos = Array.isArray(p.memos) ? p.memos : []; store.local.mine = Array.isArray(p.mine) ? p.mine : [];
   } catch { /* storage can be missing; the app works without it */ }
 }
 function savePrefs() {
-  try { localStorage.setItem('bjj3d', JSON.stringify({ look: S.look, speed: S.speed, fold: S.fold, last: S.cur?.id, memos: store.local.memos, mine: store.local.mine })); } catch { /* same */ }
+  try { localStorage.setItem('bjj3d', JSON.stringify({ look: S.look, speed: S.speed, hinted: S.hinted, last: S.cur?.id, memos: store.local.memos, mine: store.local.mine })); } catch { /* same */ }
 }
 
 // ---------- data ----------
@@ -99,11 +99,6 @@ function setView(v) {
   else { S.spin = false; S.pan = [0, 0, 0]; if (v === 'auto') { S.autocam = true; aim(); } else { S.autocam = false; S.goal = VIEWS[v]; S.view = v; } }
   renderView(); poke();
 }
-// the coaching card can be folded down to the transport row so that it does not cover the mat
-function setFold(v, keep) {
-  S.fold = v; $('coach').classList.toggle('folded', v); const b = $('b-fold'); b.textContent = v ? '설명 펼치기' : '접기'; b.setAttribute('aria-expanded', String(!v));
-  if (keep) savePrefs(); S.snap = true; poke();
-}
 function setMirror() { S.mirror = !S.mirror; S.goal = [-S.az, S.el]; S.az = -S.az; S.snap = true; $('b-mirror').setAttribute('aria-pressed', S.mirror); poke(); }
 function poke() { S.wake = performance.now() + 2500; }
 
@@ -152,12 +147,14 @@ function advance(dt, now) {
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z1 = Math.max(z1, z); zs += z; n++;
   }
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = zs / n, tgt = [0, 1, 2].map(r => rt[r] * mx + up[r] * my + fw[r] * mz);
-  const cv = stage.canvas, asp = cv.width / Math.max(1, cv.height), wide = !compact.matches;
+  const cv = stage.canvas, asp = cv.width / Math.max(1, cv.height);
   let tanV, tanH;
   if (asp >= 1) { tanV = Math.tan(rad(17)); tanH = tanV * asp; } else { tanH = Math.tan(rad(Math.min(60, 26 / asp)) / 2); tanV = tanH / asp; }
-  // in the wide layout the coaching card covers the bottom of the stage, so the picture is fitted into the part above it
-  // on a phone the buttons along the top of the stage take a little room instead
-  const ch = Math.max(1, cv.clientHeight), cb = wide ? clamp(($('coach').offsetHeight + 26) / ch, 0, .6) : 0, ct = wide ? clamp(($('h-name').getBoundingClientRect().bottom - cv.getBoundingClientRect().top + 6) / ch, 0, .25) : clamp(50 / ch, 0, .18);
+  // the name sits over the top of the stage and the caption over the bottom, so the picture is fitted into the part between them
+  const ch = Math.max(1, cv.clientHeight), top = cv.getBoundingClientRect().top;
+  const sheet = compact.matches ? [$('opt'), $('look')].find(x => !x.hidden) : null;      // on a phone an open settings sheet covers more than the caption
+  const beside = !sheet && $('coach').offsetWidth < cv.clientWidth * .7;                  // a phone held sideways: the caption is beside the people, not under them
+  const cb = beside ? 0 : clamp((ch - ((sheet || $('coach-body')).getBoundingClientRect().top - top) + 10) / ch, 0, .6), ct = clamp(($('h-name').getBoundingClientRect().bottom - top + 6) / ch, 0, .3);
   const cover = cb - ct, fitV = Math.max(.3, .96 - cb - ct);
   const d = Math.max(((x1 - x0) / 2 + .16) / (tanH * .90), ((y1 - y0) / 2 + .15) / (tanV * fitV)) + .35 * (z1 - mz);
   const k = first ? 1 : 1 - Math.exp(-dt * 2.2);
@@ -184,7 +181,6 @@ function frame(now) {
   if (!moving && shown) return;
   if (!advance(dt, now)) return;
   stage.render(M, S.cam, glow, S.mirror, S.solo ? 1 : 2); shown = true;
-  $('tl-fill').style.transform = `scaleX(${S.clip ? clamp(S.t / S.clip.dur, 0, 1) : 0})`;
   // if the device cannot keep up, trade sharpness and shadow detail for smooth motion
   if (dt > .042) slow++; else slow = Math.max(0, slow - 2);
   if (slow > 45 && (S.maxDpr > 1 || stage.level > 0)) { slow = 0; if (S.maxDpr > 1.5) S.maxDpr = 1.5; else if (stage.level > 0) stage.quality(stage.level - 1); else S.maxDpr = 1; }
@@ -236,24 +232,25 @@ function renderHead() {
 }
 function renderCoach() {
   const has = !!S.clip, c = S.cur;
-  $('coach-3d').hidden = !has; $('coach-text').hidden = has;
+  $('coach-3d').hidden = !has; $('coach-text').hidden = has; renderPlay();
   if (!has) {
     $('c-soon').textContent = c.has3d ? '동작을 불러오는 중이에요' : c.user ? '직접 추가한 기술이에요. 순서를 보며 연습해 보세요' : '3D 동작은 준비 중이에요. 순서를 먼저 익혀 보세요';
     const ol = $('c-steps'); ol.textContent = ''; for (const s of c.steps || []) ol.append(el('li', null, s)); $('mine-del').hidden = !c.user; return;
   }
-  const keys = $('tl-keys'); keys.textContent = '';
-  S.ktimes.forEach((k, i) => { const b = el('button', 'key'); b.type = 'button'; b.style.left = clamp(k / S.clip.dur, 0, 1) * 100 + '%'; b.setAttribute('aria-label', `포인트 ${i + 1}`); b.addEventListener('click', (ev) => { ev.stopPropagation(); jump(i); }); keys.append(b); });
   renderStep(); renderPlay(); renderView();
   for (const b of $('speeds').children) b.setAttribute('aria-pressed', Number(b.dataset.speed) === S.speed);
   $('b-mirror').setAttribute('aria-pressed', S.mirror);
 }
 function renderStep() {
   if (!S.clip) return; const s = S.steps[S.step];
-  $('c-tag').textContent = 'POINT ' + String(S.step + 1).padStart(2, '0'); $('c-title').textContent = s.title; $('c-text').textContent = s.text;
-  [...$('tl-keys').children].forEach((b, i) => { b.className = 'key' + (i === S.step ? ' on' : i < S.step ? ' done' : ''); });
+  $('c-tag').textContent = `${S.step + 1} / ${S.steps.length}`; $('c-title').textContent = s.title; $('c-text').textContent = s.text;
+  $('b-prev').disabled = S.step === 0; $('b-next').disabled = S.step === S.steps.length - 1;
   $('memo-where').textContent = `지금 보는 기술: ${S.cur.ko} · POINT ${String(S.step + 1).padStart(2, '0')}`;
 }
-function renderPlay() { $('b-play-icon').setAttribute('d', S.playing ? 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z' : 'M8 4.8v14.4L19.5 12z'); }
+// there is no play button: a tap on the stage stops and starts the clip, and a small note says so while it is stopped
+let tipTimer = 0;
+function tip(text, ms) { const t = $('tip'); clearTimeout(tipTimer); t.hidden = !text; if (text) t.textContent = text; if (text && ms) tipTimer = setTimeout(renderPlay, ms); }
+function renderPlay() { tip(S.clip && !S.playing ? '멈춤 · 화면을 누르면 재생' : ''); }
 function renderView() {
   for (const b of $('views').querySelectorAll('button')) { const v = b.dataset.view; b.setAttribute('aria-pressed', v === 'auto' ? S.autocam : v === 'spin' ? S.spin : S.view === v); }
 }
@@ -281,7 +278,7 @@ function renderLook() {
 // ---------- sheets ----------
 function openSheet(id) {
   for (const s of document.querySelectorAll('.sheet')) s.hidden = s.id !== id;
-  $('scrim').hidden = id === 'look' || !id; $('rail').classList.remove('open');
+  $('scrim').hidden = id === 'look' || id === 'opt' || !id; $('rail').classList.remove('open');
   if (id === 'memo') { S.playing = false; renderPlay(); renderMemo(); if (!compact.matches) $('memo-text').focus(); }
   if (id === 'look') renderLook();
   poke();
@@ -362,12 +359,10 @@ async function connectStore() {
 // ---------- Mac app: the Claude desktop app can install this page as an app with its own window and icon ----------
 function iconUrl() {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-  g.fillStyle = '#12151b'; g.beginPath(); if (g.roundRect) g.roundRect(0, 0, 256, 256, 56); else g.rect(0, 0, 256, 256); g.fill(); g.clip();
-  g.fillStyle = '#f2f1ec'; g.beginPath(); g.moveTo(48, 256); g.lineTo(48, 104); g.quadraticCurveTo(128, 44, 208, 104); g.lineTo(208, 256); g.closePath(); g.fill();   // jacket
-  g.fillStyle = '#12151b'; g.beginPath(); g.moveTo(98, 70); g.lineTo(128, 158); g.lineTo(158, 70); g.closePath(); g.fill();                                           // collar opening
-  g.strokeStyle = '#c4c3bb'; g.lineWidth = 9; g.lineCap = 'round'; g.beginPath(); g.moveTo(158, 74); g.lineTo(112, 176); g.moveTo(98, 74); g.lineTo(150, 176); g.stroke(); // crossed lapels
-  g.fillStyle = '#1f57c3'; g.fillRect(48, 176, 160, 30); g.fillStyle = '#0c0d10'; g.fillRect(150, 176, 40, 30);                                                        // belt and rank bar
-  g.fillStyle = '#f2f1ec'; g.fillRect(160, 176, 6, 30); g.fillRect(173, 176, 6, 30);
+  g.fillStyle = '#0b0c0f'; g.beginPath(); if (g.roundRect) g.roundRect(0, 0, 256, 256, 56); else g.rect(0, 0, 256, 256); g.fill(); g.clip();
+  g.fillStyle = '#f4f3ee'; g.font = '900 104px "Pretendard Variable", Pretendard, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('OSS', 128, 110);
+  g.fillStyle = '#ff5a2b'; g.fillRect(0, 179, 256, 26); g.fillStyle = '#0b0c0f'; g.fillRect(154, 179, 56, 26);                                                          // belt and rank bar
+  g.fillStyle = '#f4f3ee'; for (const x of [166, 180, 194]) g.fillRect(x, 179, 4, 26);
   return c.toDataURL('image/png');
 }
 async function connectDesktop() {
@@ -386,11 +381,10 @@ function bind() {
   $('q').addEventListener('input', (e) => { S.query = e.target.value; renderList(); $('list').scrollTop = 0; });
   $('rail-open').addEventListener('click', openRail);
   $('rail-close').addEventListener('click', closeRail);
-  $('tech-prev').addEventListener('click', () => hop(-1)); $('tech-next').addEventListener('click', () => hop(1));
-  $('b-prev').addEventListener('click', () => go(-1)); $('b-next').addEventListener('click', () => go(1)); $('b-play').addEventListener('click', toggle);
+  $('b-prev').addEventListener('click', () => go(-1)); $('b-next').addEventListener('click', () => go(1));
+  $('opt-open').addEventListener('click', () => openSheet($('opt').hidden ? 'opt' : null));
   $('speeds').addEventListener('click', (e) => { const v = Number(e.target.dataset?.speed); if (v) { S.speed = v; savePrefs(); for (const b of $('speeds').children) b.setAttribute('aria-pressed', Number(b.dataset.speed) === v); } });
   $('b-mirror').addEventListener('click', setMirror);
-  $('b-fold').addEventListener('click', () => setFold(!S.fold, true));
   $('views').addEventListener('click', (e) => { const v = e.target.dataset?.view; if (v) setView(v); });
   for (const b of document.querySelectorAll('.js-look')) b.addEventListener('click', () => openSheet($('look').hidden ? 'look' : null));
   for (const b of document.querySelectorAll('.js-memo')) b.addEventListener('click', () => openSheet('memo'));
@@ -400,26 +394,22 @@ function bind() {
   $('memo-save').addEventListener('click', saveMemo); $('add-save').addEventListener('click', saveMine); $('mine-del').addEventListener('click', removeMine);
   $('memo-text').addEventListener('input', () => note('memo-note', ''));
 
-  // timeline: press or drag anywhere on it to scrub
-  const tl = $('tl'); const scrub = (e) => { const r = tl.getBoundingClientRect(); if (S.clip) { S.t = clamp((e.clientX - r.left) / r.width, 0, 1) * S.clip.dur; poke(); } };
-  // a press that starts on a point is a tap (jump to the point) until it moves a little; then it scrubs like anywhere else
-  let keyX = null;
-  tl.addEventListener('pointerdown', (e) => { if (e.target.classList.contains('key')) { keyX = e.clientX; return; } tl.setPointerCapture(e.pointerId); S.drag = 'time'; scrub(e); });
-  tl.addEventListener('pointermove', (e) => {
-    if (keyX != null && Math.abs(e.clientX - keyX) > 6) { keyX = null; try { tl.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ } S.drag = 'time'; }
-    if (S.drag === 'time') scrub(e);
-  });
-  for (const t of ['pointerup', 'pointercancel']) tl.addEventListener(t, () => { keyX = null; if (S.drag === 'time') S.drag = null; });
-  tl.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') { go(-1); e.preventDefault(); e.stopPropagation(); } if (e.key === 'ArrowRight') { go(1); e.preventDefault(); e.stopPropagation(); } });
-
   // stage: one finger or left button turns the view, two fingers pinch to zoom and slide to move, right button moves
   const cv = $('gl'), pts = new Map(); let pinch = 0, mid = null;
   const orbit = (dx, dy) => { S.az -= dx * .35; S.el = clamp(S.el + dy * .3, -4, 88); S.goal = null; if (S.autocam || S.spin || S.view) { S.autocam = false; S.spin = false; S.view = null; renderView(); } };
   const pan = (dx, dy) => { const a = rad(S.az), k = S.dist * .0011; S.pan[0] += Math.sin(a) * dx * k; S.pan[1] -= Math.cos(a) * dx * k; S.pan[2] += dy * k; };
   const zoom = (f) => { S.dist = clamp(S.dist * f, 1.1, 6); if (S.autocam) { S.autocam = false; renderView(); } };
-  cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); S.drag = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit'; pinch = 0; mid = null; poke(); });
+  // a short press that does not move is a tap: it stops or starts the clip (or closes an open settings sheet)
+  let tap = null;
+  const onTap = () => { if (!$('opt').hidden || !$('look').hidden) closeSheets(); else toggle(); };
+  cv.addEventListener('pointerdown', (e) => {
+    cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); S.drag = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit'; pinch = 0; mid = null; poke();
+    tap = pts.size === 1 && e.button === 0 && !e.shiftKey ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+  });
   cv.addEventListener('pointermove', (e) => {
-    const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
+    const p = pts.get(e.pointerId); if (!p) return;
+    if (tap) { if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 7) return; tap = null; }
+    const dx = e.clientX - p[0], dy = e.clientY - p[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (pts.size === 1) { if (S.drag === 'pan') pan(dx, dy); else orbit(dx, dy); }
     else if (pts.size === 2) {
       const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -427,7 +417,11 @@ function bind() {
     }
     poke();
   });
-  for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, (e) => { pts.delete(e.pointerId); pinch = 0; mid = null; S.drag = pts.size ? 'orbit' : null; });
+  for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, (e) => {
+    pts.delete(e.pointerId); pinch = 0; mid = null; S.drag = pts.size ? 'orbit' : null;
+    if (t === 'pointerup' && tap && tap.id === e.pointerId && e.timeStamp - tap.t < 700) onTap();   // the events' own times: a slow frame must not turn a tap into a hold
+    tap = null;
+  });
   cv.addEventListener('wheel', (e) => { e.preventDefault(); zoom(1 + .0016 * clamp(e.deltaY, -120, 120)); poke(); }, { passive: false });
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -444,7 +438,7 @@ function bind() {
 // ---------- start ----------
 async function start(saved) {
   saved = saved || {};
-  roleLabels(); loadPrefs(); bind(); setFold(S.fold ?? (!compact.matches && innerHeight < 760), false); veil('3D 모델을 불러오는 중');
+  roleLabels(); loadPrefs(); bind(); veil('3D 모델을 불러오는 중');
   try {
     const json = (u) => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
     const [cat, motion, f, buf] = await Promise.all([json('data/catalog.json'), json('data/motion.json'), json('data/figure.json'), inflate('data/figure.z.json')]);
@@ -457,9 +451,10 @@ async function start(saved) {
   if (typeof saved.memo === 'string') $('memo-text').value = saved.memo;
   await select(S.byId.has(saved.cur) ? saved.cur : S.byId.has(S.last) ? S.last : 'shrimp');
   $('list').querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
+  if (!S.hinted && S.clip) { tip('화면을 누르면 멈춥니다', 5000); S.hinted = true; savePrefs(); }
   requestAnimationFrame(frame); connectStore(); connectDesktop();
   // a new version of the page reloads it; this hands the place and any unsent memo to the reloaded page
   window.claude?.hot?.snapshot?.(() => ({ cur: S.cur?.id, memo: $('memo-text').value }));
 }
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
-window.bjj = { S, select, jump, toggle, setView, openSheet, store, setFold };   // handy when checking the page from the console
+window.bjj = { S, select, jump, toggle, setView, openSheet, store };   // handy when checking the page from the console

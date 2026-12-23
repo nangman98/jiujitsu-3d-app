@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>주짓수 3D 연습</title>
+<title>OSS 주짓수 3D</title>
 <meta name="claude:search" content="주짓수 기술을 도복 입은 두 사람의 3D 동작으로 천천히 보여 주는 연습 앱. 새우빼기, 이스케이프, 가드, 초크, 관절기, 테이크다운을 배우는 순서대로 고르고, 포인트별로 멈추거나 느리게 돌려 보며 시점을 바꾼다. 어두운 화면에 3D 매트와 기술 목록이 있다. BJJ, Brazilian jiu-jitsu technique viewer.">
 <meta name="description" content="주짓수 기술을 도복 입은 두 사람의 3D 동작으로 천천히 보여 주는 연습 앱">
 <meta property="og:type" content="website">
-<meta property="og:title" content="주짓수 3D 연습">
+<meta property="og:title" content="OSS 주짓수 3D">
 <meta property="og:description" content="주짓수 기술을 두 사람의 3D 동작으로 천천히 돌려 보는 연습 앱">
 <meta property="og:url" content="https://nangman98.github.io/jiujitsu-3d-app/">
 <meta property="og:image" content="https://nangman98.github.io/jiujitsu-3d-app/og.jpg">
@@ -15,7 +15,7 @@
 <meta name="theme-color" content="#090a0b">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="주짓수 3D">
+<meta name="apple-mobile-web-app-title" content="OSS">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -27,7 +27,7 @@
 
   <aside class="rail" id="rail" aria-label="기술 목록">
     <div class="rail-head">
-      <h1>주짓수 3D 연습</h1>
+      <h1>OSS<span class="sub">주짓수 3D</span></h1>
       <span class="count" id="count"></span>
       <button type="button" class="btn small" id="install" hidden>앱으로 설치</button>
       <button type="button" class="btn small" id="rail-close">닫기</button>
@@ -39,7 +39,7 @@
       <button type="button" class="btn line" id="memo-open">메모 남기기</button>
       <button type="button" class="btn" id="add-open">내 기술 추가</button>
       <p class="rail-note">동작은 공개된 교본과 자료를 보고 만들었고, 아직 지도자 검수를 받지 않았습니다. 실제 연습은 지도자와 함께 하세요.</p>
-      <p class="rail-note" id="credit">© 2026 주짓수 3D 연습. 무단 복제와 재배포를 금합니다.</p>
+      <p class="rail-note" id="credit">© 2026 OSS. 무단 복제와 재배포를 금합니다.</p>
     </div>
   </aside>
 
@@ -47,59 +47,42 @@
     <div class="bar">
       <button type="button" class="btn" id="rail-open">기술 목록</button>
       <span class="bar-gap"></span>
-      <button type="button" class="btn js-memo">메모</button>
-      <button type="button" class="btn js-look">도복·띠</button>
+      <button type="button" class="btn" id="opt-open" aria-haspopup="dialog">보기 설정</button>
     </div>
 
     <div class="stage" id="stage">
-      <canvas id="gl" aria-label="두 사람이 기술을 보여 주는 3D 화면"></canvas>
+      <canvas id="gl" aria-label="두 사람이 기술을 보여 주는 3D 화면. 누르면 멈추거나 다시 재생합니다"></canvas>
       <div class="veil" id="veil">불러오는 중</div>
     </div>
 
     <div class="below">
       <header class="head">
-        <div class="head-row">
-          <div class="pills"><span class="pill cat" id="h-cat"></span><span class="pill belt" id="h-belt"></span></div>
-          <div class="hop compact-only">
-            <button type="button" class="btn small" id="tech-prev" aria-label="이전 기술">이전</button>
-            <button type="button" class="btn small" id="tech-next" aria-label="다음 기술">다음</button>
-          </div>
-        </div>
+        <p class="kicker"><span id="h-cat"></span><span id="h-belt"></span></p>
         <h2 id="h-name"></h2>
         <p class="en" id="h-en"></p>
         <p class="desc" id="h-desc"></p>
       </header>
 
-      <section class="coach" id="coach" aria-live="polite">
+      <section class="coach" id="coach">
+        <div class="tip" id="tip" hidden></div>
+        <div class="coach-body" id="coach-body" aria-live="polite">
         <div id="coach-3d">
-          <div class="point"><span class="tag" id="c-tag">POINT 01</span><h3 id="c-title"></h3><button type="button" class="btn small fold" id="b-fold" aria-expanded="true" aria-controls="c-text">접기</button></div>
+          <div class="point">
+            <h3 id="c-title"></h3>
+            <div class="pager" role="group" aria-label="포인트 넘기기">
+              <button type="button" id="b-prev" aria-label="이전 포인트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
+              <span class="pg" id="c-tag">1 / 1</span>
+              <button type="button" id="b-next" aria-label="다음 포인트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button>
+            </div>
+          </div>
           <p class="text" id="c-text"></p>
-          <div class="timeline" id="tl" role="slider" aria-label="재생 위치" tabindex="0">
-            <div class="track"><div class="fill" id="tl-fill"></div></div>
-            <div class="keys" id="tl-keys"></div>
-          </div>
-          <div class="controls" id="controls">
-            <div class="group">
-              <button type="button" class="ib" id="b-prev" aria-label="이전 포인트"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="2.6" height="14" rx="1"/><path d="M19 5.5v13L9 12z"/></svg></button>
-              <button type="button" class="ib primary" id="b-play" aria-label="재생 또는 멈춤"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="b-play-icon" d=""/></svg></button>
-              <button type="button" class="ib" id="b-next" aria-label="다음 포인트"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="16.4" y="5" width="2.6" height="14" rx="1"/><path d="M5 5.5v13L15 12z"/></svg></button>
-            </div>
-            <div class="group seg" id="speeds" role="group" aria-label="속도">
-              <button type="button" data-speed="0.25">¼배속</button><button type="button" data-speed="0.5">½배속</button><button type="button" data-speed="1">보통</button>
-            </div>
-            <button type="button" class="tg" id="b-mirror" aria-pressed="false">좌우 반전</button>
-            <div class="group seg views" id="views" role="group" aria-label="시점">
-              <span class="lbl">시점</span>
-              <button type="button" data-view="auto">자동</button><button type="button" data-view="side">옆</button><button type="button" data-view="opp">반대</button><button type="button" data-view="top">위</button><button type="button" data-view="spin">회전</button>
-            </div>
-          </div>
         </div>
         <div id="coach-text" hidden>
           <p class="soon" id="c-soon">3D 동작은 준비 중이에요. 순서를 먼저 익혀 보세요</p>
           <ol class="steps" id="c-steps"></ol>
           <button type="button" class="btn small" id="mine-del" hidden>이 기술 지우기</button>
         </div>
-        <p class="disclaim">자세는 지도자 검수 전입니다. 참고용으로 봐 주세요.</p>
+        </div>
       </section>
     </div>
 
@@ -107,6 +90,21 @@
 </div>
 
 <div class="scrim" id="scrim" hidden></div>
+
+<section class="sheet look opt" id="opt" hidden role="dialog" aria-labelledby="opt-h">
+  <div class="sheet-head"><h3 id="opt-h">보기 설정</h3><button type="button" class="btn small" data-close>닫기</button></div>
+  <div class="opt-row"><span class="lbl">속도</span>
+    <div class="seg" id="speeds" role="group" aria-label="속도"><button type="button" data-speed="0.25">¼배속</button><button type="button" data-speed="0.5">½배속</button><button type="button" data-speed="1">보통</button><button type="button" data-speed="2">2배속</button></div>
+  </div>
+  <div class="opt-row"><span class="lbl">시점</span>
+    <div class="seg" id="views" role="group" aria-label="시점"><button type="button" data-view="auto">자동</button><button type="button" data-view="side">옆</button><button type="button" data-view="opp">반대</button><button type="button" data-view="top">위</button><button type="button" data-view="spin">회전</button></div>
+  </div>
+  <div class="opt-row"><span class="lbl">방향</span>
+    <div class="seg"><button type="button" id="b-mirror" aria-pressed="false">좌우 반전</button></div>
+  </div>
+  <div class="opt-row two"><button type="button" class="btn js-look">도복·띠 바꾸기</button><button type="button" class="btn js-memo">메모</button></div>
+  <p class="fine">화면을 한 번 누르면 멈추고, 다시 누르면 이어집니다. 끌면 시점이 돕니다.<br>자세는 지도자 검수 전입니다. 참고용으로 봐 주세요.</p>
+</section>
 
 <section class="sheet look" id="look" hidden role="dialog" aria-labelledby="look-h">
   <div class="sheet-head"><h3 id="look-h">도복·띠 고르기</h3><button type="button" class="btn small" data-close>닫기</button></div>
