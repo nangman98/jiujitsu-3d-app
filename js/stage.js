@@ -235,24 +235,31 @@ uniform mat4 viewProj; layout(location=0) in vec3 pos; out vec3 wpos;
 void main(){ wpos=pos; gl_Position=viewProj*vec4(pos,1.0); }`;
 
 const MAT_F = HEAD + `
-in vec3 wpos; out vec4 frag; uniform vec3 bg; uniform vec3 matCol; uniform vec3 matCol2;
+in vec3 wpos; out vec4 frag; uniform vec3 bg; uniform vec3 matCol; uniform vec3 matCol2; uniform vec3 matCol3;
 ` + LIGHT + `
-float seam(vec2 p){ vec2 f=abs(fract(p)-0.5); vec2 w=fwidth(p)*1.2+0.003; vec2 s=smoothstep(vec2(0.5)-w,vec2(0.5),f); return max(s.x,s.y); }
+// A competition mat laid as IBJJF lays its smallest match area: 64 m2 of 2 m x 1 m segments, a 6 m x 6 m combat area (18 segments)
+// and 1 m of safety area around it in another colour (14 segments). Beyond the mat is the hall floor.
+float seam(vec2 p){ vec2 f=abs(fract(p)-0.5); vec2 w=fwidth(p)*1.2+vec2(0.0015,0.003); vec2 s=smoothstep(vec2(0.5)-w,vec2(0.5),f); return max(s.x,s.y); }
 void main(){
-  vec3 N=vec3(0,0,1); vec2 p=wpos.xy; vec2 g=(p+vec2(0.5,0.5));
-  float edge=max(abs(p.x),abs(p.y)); vec3 alb=mix(matCol,matCol2,smoothstep(2.495,2.505,edge));
-  alb*=1.0-0.45*seam(g);
-  float grain=fract(sin(dot(floor(p*260.0),vec2(12.9,78.2)))*43758.5); alb*=0.985+0.03*grain;
+  vec3 N=vec3(0,0,1); vec2 p=wpos.xy; vec2 q=abs(p); float edge=max(q.x,q.y), aa=fwidth(edge)*1.2+0.003;
+  float safe=smoothstep(3.0-aa,3.0+aa,edge), hall=smoothstep(4.0-aa,4.0+aa,edge);
+  vec2 g=q.x>3.0?vec2(p.x,p.y*0.5):vec2((p.x+1.0)*0.5,p.y);                        // the side strips run along y, everything else along x
+  float line=max(seam(g),max(1.0-smoothstep(0.0,aa*2.0,abs(edge-3.0)),1.0-smoothstep(0.0,aa*2.0,abs(edge-4.0))));
+  vec3 alb=mix(matCol,matCol2,safe)*(1.0-0.42*line);
+  float fine=1.0-smoothstep(0.25,0.9,fwidth(p.x)*330.0);                           // the pressed straw pattern of a vinyl tatami, only where it can be seen
+  vec2 c=floor(p*330.0); float grain=fract(sin(dot(c,vec2(12.9,78.2)))*43758.5); alb*=1.0+(0.06*grain-0.03+0.035*(mod(c.x+c.y,2.0)-0.5))*fine;
+  alb=mix(alb,matCol3,hall);
   float ao=capAO(wpos,N,0,36); float sh=shadow(wpos,N); vec3 V=normalize(eye-wpos);
   vec3 L=normalize(keyDir); vec3 col=alb*(vec3(1.0,0.965,0.91)*2.1*L.z*sh*0.8+vec3(0.50,0.54,0.60)*ao);
-  float F=pow(1.0-max(V.z,0.0),5.0); col+=F*0.10*ao;
-  float d=length(p); col=tone(col); col=mix(col,bg,smoothstep(2.2,5.6,d));
+  vec3 Hh=normalize(L+V); float F=pow(1.0-max(V.z,0.0),5.0); col+=(F*0.10+pow(max(Hh.z,0.0),60.0)*0.05*sh*(1.0-hall))*ao;   // vinyl has a soft shine
+  float d=length(p); col=tone(col); col=mix(col,bg,smoothstep(4.6,10.5,d));
   frag=vec4(col,1.0);
 }`;
 
 const HAIR_COL = [[.040, .024, .015], [.016, .013, .012]], BEARD = [.55, .12];   // used when a look names no hair of its own
 
 export const BG = [0.035, 0.038, 0.045];
+const MAT = [[.33, .20, .016], [.022, .07, .25], [.022, .026, .032]];   // combat area, safety area, hall floor
 
 // ---- small matrix helpers (column-major 4x4) ----
 export function mul(a, b, o = new Float32Array(16)) {
@@ -308,7 +315,7 @@ export class Stage {
     attr(3, jw, 4, gl.UNSIGNED_SHORT, true, 8); attr(4, mt, 4, gl.UNSIGNED_BYTE, false, 4); attr(5, folds.zone, 1, gl.BYTE, false, 1);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tri, gl.STATIC_DRAW); this.count = nt * 3;
     this.floor = gl.createVertexArray(); gl.bindVertexArray(this.floor);
-    attr(0, new Float32Array([-7, -7, 0, 7, -7, 0, 7, 7, 0, -7, -7, 0, 7, 7, 0, -7, 7, 0]), 3, gl.FLOAT, false, 12);
+    attr(0, new Float32Array([-14, -14, 0, 14, -14, 0, 14, 14, 0, -14, -14, 0, 14, 14, 0, -14, 14, 0]), 3, gl.FLOAT, false, 12);
     this.locks = {};
     for (const s of Object.keys(STYLES)) {
       const hd = fig.names.indexOf('head'), h = growHair(P, Nq, T, i => mt[i * 4] === 0 && ji[i * 4] === hd && P[i * 3 + 2] > 1.56, s), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
@@ -412,7 +419,7 @@ export class Stage {
       gl.uniform1i(pr.u.shadowMap, 0); gl.uniform1i(pr.u.taps, this.taps); gl.uniform3fv(pr.u.eye, cam.eye); gl.uniform3fv(pr.u.keyDir, k);
       gl.uniform4fv(pr.u.capA, this.capA); gl.uniform4fv(pr.u.capB, this.capB);
     };
-    common(this.mat); gl.uniform3fv(this.mat.u.bg, BG); gl.uniform3f(this.mat.u.matCol, .052, .074, .088); gl.uniform3f(this.mat.u.matCol2, .026, .032, .038);
+    common(this.mat); gl.uniform3fv(this.mat.u.bg, BG); gl.uniform3fv(this.mat.u.matCol, MAT[0]); gl.uniform3fv(this.mat.u.matCol2, MAT[1]); gl.uniform3fv(this.mat.u.matCol3, MAT[2]);
     gl.bindVertexArray(this.floor); gl.drawArrays(gl.TRIANGLES, 0, 6);
     common(this.skin); gl.uniform3f(this.skin.u.glowCol, 1, .33, .12); gl.bindVertexArray(this.vao);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.ptex); gl.uniform1i(this.skin.u.patchTex, 1); gl.uniform1f(this.skin.u.mir, mirror ? 1 : 0); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, this.ctex); gl.uniform1i(this.skin.u.creaseTex, 4); foldTex(this.skin);

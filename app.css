@@ -24,7 +24,9 @@ html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.45; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3, p, ol, ul { margin: 0; padding: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; border: 0; background: none; padding: 0; touch-action: manipulation; }
+/* the page itself never zooms: a double tap or a pinch outside the 3D view would enlarge everything, and a home-screen app has no way back. Lists still scroll. */
+html, body, body * { touch-action: pan-x pan-y; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
 :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 [hidden] { display: none !important; }
 
@@ -85,6 +87,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .stage { position: absolute; inset: 0; }
 #gl { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
 #gl:active { cursor: grabbing; }
+/* the mat is bright, so the name gets the same kind of shade as the caption */
+.stage::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: calc(200px + var(--sat)); pointer-events: none;
+  background: linear-gradient(to bottom, rgba(9, 10, 11, .9) 0, rgba(9, 10, 11, .72) 42%, rgba(9, 10, 11, .3) 78%, rgba(9, 10, 11, 0) 100%); }
 .veil { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: 8px 16px; border-radius: 18px; background: rgba(18, 21, 27, .88); color: var(--ink2); font-size: 13px; pointer-events: none; }
 .below { display: contents; }
 .head { position: absolute; left: calc(20px + var(--sal)); right: calc(20px + var(--sar)); top: calc(66px + var(--sat)); max-width: 560px; pointer-events: none; text-shadow: 0 1px 14px rgba(0, 0, 0, .7); }
@@ -188,7 +193,8 @@ textarea::placeholder { color: var(--ink3); }
 }
 @media (max-height: 520px) and (min-width: 560px) {   /* a phone held sideways: the caption keeps to the left so the people stay clear */
   .head .en { display: none; }
-  .coach { right: auto; width: min(52%, 420px); background: linear-gradient(to top, rgba(9, 10, 11, .9), rgba(9, 10, 11, 0)); }
+  .coach { right: auto; width: min(56%, 450px); background: linear-gradient(to right, rgba(9, 10, 11, .88) 0, rgba(9, 10, 11, .8) 62%, rgba(9, 10, 11, 0) 100%);
+    -webkit-mask-image: linear-gradient(to top, #000 62%, transparent); mask-image: linear-gradient(to top, #000 62%, transparent); }
   .coach .text { min-height: 3em; }
   .sheet.look, .sheet.modal { left: auto; width: 340px; max-height: 100%; border-radius: 18px 0 0 0; }
 }

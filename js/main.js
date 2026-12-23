@@ -405,10 +405,16 @@ function bind() {
   const pan = (dx, dy) => { const a = rad(S.az), k = S.dist * .0011; S.pan[0] += Math.sin(a) * dx * k; S.pan[1] -= Math.cos(a) * dx * k; S.pan[2] += dy * k; };
   const zoom = (f) => { S.dist = clamp(S.dist * f, 1.1, 6); if (S.autocam) { S.autocam = false; renderView(); } };
   // a short press that does not move is a tap: it stops or starts the clip (or closes an open settings sheet)
-  let tap = null;
-  const onTap = () => { if (!$('opt').hidden || !$('look').hidden) closeSheets(); else toggle(); };
+  // a second tap right after it puts the clip back as it was and returns the camera to the view the technique starts with
+  let tap = null, last = null;
+  const onTap = (e) => {
+    if (!$('opt').hidden || !$('look').hidden) { closeSheets(); last = null; return; }
+    toggle();
+    if (last && e.timeStamp - last.t < 380 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 44) { last = null; S.dist = Math.min(S.dist, 6); setView('auto'); tip('처음 시점으로 돌아왔습니다', 1600); }
+    else last = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+  };
   cv.addEventListener('pointerdown', (e) => {
-    cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); S.drag = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit'; pinch = 0; mid = null; poke();
+    try { cv.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ } pts.set(e.pointerId, [e.clientX, e.clientY]); S.drag = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit'; pinch = 0; mid = null; poke();
     tap = pts.size === 1 && e.button === 0 && !e.shiftKey ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
   });
   cv.addEventListener('pointermove', (e) => {
@@ -424,11 +430,26 @@ function bind() {
   });
   for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, (e) => {
     pts.delete(e.pointerId); pinch = 0; mid = null; S.drag = pts.size ? 'orbit' : null;
-    if (t === 'pointerup' && tap && tap.id === e.pointerId && e.timeStamp - tap.t < 700) onTap();   // the events' own times: a slow frame must not turn a tap into a hold
+    if (t === 'pointerup' && tap && tap.id === e.pointerId && e.timeStamp - tap.t < 700) onTap(e);   // the events' own times: a slow frame must not turn a tap into a hold
     tap = null;
   });
   cv.addEventListener('wheel', (e) => { e.preventDefault(); zoom(1 + .0016 * clamp(e.deltaY, -120, 120)); poke(); }, { passive: false });
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // iOS can still enlarge the whole page on a double tap or a pinch, whatever the viewport tag says. Stop both, and if the page is ever
+  // found enlarged, set the viewport again, which brings it back to its real size.
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  let ended = 0;
+  document.addEventListener('touchend', (e) => {
+    const quick = e.timeStamp - ended < 380; ended = e.timeStamp;
+    if (quick && !(e.target.closest && e.target.closest('button, a, input, textarea, select, label'))) e.preventDefault();
+  }, { passive: false });
+  const vv = window.visualViewport, vp = document.querySelector('meta[name=viewport]');
+  if (vv && vp) {
+    const full = vp.content, unzoom = () => { if (vv.scale > 1.01) { vp.content = full + ', minimum-scale=1'; requestAnimationFrame(() => { vp.content = full; }); } };
+    vv.addEventListener('resize', unzoom); addEventListener('pageshow', unzoom); unzoom();
+  }
 
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeSheets(); return; }
