@@ -1,7 +1,7 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=f7a0afb204';
-import { Stage } from './stage.js?v=f7a0afb204';
-import { jamo, fromKeys } from './hangul.js?v=f7a0afb204';
+import { inflate, Skeleton, Clip } from './clip.js?v=37971a4844';
+import { Stage } from './stage.js?v=37971a4844';
+import { jamo, fromKeys } from './hangul.js?v=37971a4844';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -212,21 +212,22 @@ function frame(now) {
 // ---------- list ----------
 function visible() {
   let v = S.techs;
-  if (S.filter === '3d') v = v.filter(x => x.has3d); else if (S.filter === 'mine') v = v.filter(x => x.user); else if (S.filter !== 'all') v = v.filter(x => x.cat === S.filter);
+  if (S.filter === 'mine') v = v.filter(x => x.user); else if (S.filter !== 'all') v = v.filter(x => x.cat === S.filter);
   const q = S.query.trim();
   if (q) { const a = jamo(q), b = fromKeys(q); v = v.filter(x => x.key.includes(a) || x.key.includes(b)); }
   return v;
 }
 // rows in learning order: section headers (only when browsing everything) and techniques
 function rows() {
-  const v = visible(), grouped = (S.filter === 'all' || S.filter === '3d') && !S.query.trim(), out = [];
+  const v = visible(), grouped = S.filter === 'all' && !S.query.trim(), out = [];
   if (!grouped) return v.map(x => ({ x }));
   S.cats.forEach((c, i) => { const it = v.filter(x => x.cat === c.id); if (it.length) { out.push({ sec: c.ko, no: i + 1, n: it.length }); it.forEach(x => out.push({ x })); } });
   return out;
 }
 function renderChips() {
   const box = $('chips'); box.textContent = '';
-  const all = [['all', '전체'], ['3d', '3D 동작'], ...S.cats.map(c => [c.id, c.ko])]; if (S.techs.some(x => x.user)) all.push(['mine', '내 기술']);
+  // "전체" and the eleven categories in learning order fill the grid exactly (see .cats in app.css)
+  const all = [['all', '전체'], ...S.cats.map(c => [c.id, c.ko])]; if (S.techs.some(x => x.user)) all.push(['mine', '내 기술']);
   for (const [id, name] of all) { const b = el('button', 'chip', name); b.type = 'button'; b.setAttribute('aria-pressed', id === S.filter); b.addEventListener('click', () => { S.filter = id; renderChips(); renderList(); $('list').scrollTop = 0; }); box.append(b); }
 }
 function renderList() {
