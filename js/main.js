@@ -1,7 +1,7 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=713ba8e368';
-import { Stage } from './stage.js?v=713ba8e368';
-import { jamo, fromKeys } from './hangul.js?v=713ba8e368';
+import { inflate, Skeleton, Clip } from './clip.js?v=9944889b7f';
+import { Stage } from './stage.js?v=9944889b7f';
+import { jamo, fromKeys } from './hangul.js?v=9944889b7f';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -38,7 +38,7 @@ const FITR = { pelvis: [.17, 0], spine_03: [.2, 1], head: [.15, .5], upperarm: [
 const compact = matchMedia('(max-width: 820px), (max-height: 520px)');
 
 const S = {
-  cats: [], techs: [], byId: new Map(), motion: {}, cur: null, clip: null, steps: [], ktimes: [], load: 0,
+  cats: [], techs: [], byId: new Map(), motion: {}, cur: null, clip: null, clipId: null, steps: [], ktimes: [], load: 0,
   t: 0, playing: true, speed: .5, mirror: false, autocam: true, spin: false, step: 0,
   az: -50, el: 26, dist: 3, goal: null, tgt: [0, 0, .5], pan: [0, 0, 0], snap: true, drag: null, wake: 0,
   filter: 'all', query: '', kind: 0, hinted: false,
@@ -70,6 +70,9 @@ async function loadClip(id) {
   if (!clips.has(id)) clips.set(id, inflate(ver(`data/anim/${id}.json`)).then(b => new Clip(b)).catch(e => { clips.delete(id); throw e; }));
   return clips.get(id);
 }
+// in shorts a technique shows its no-gi variant (clip and captions under <id>_nogi), when one was made
+const clipOf = (x) => (S.wear && S.motion[x.id + '_nogi']) ? x.id + '_nogi' : x.id;
+function rewear() { if (S.cur?.has3d && S.clipId && clipOf(S.cur) !== S.clipId) select(S.cur.id); else if (S.cur) renderHead(); }
 function index() {
   S.byId.clear();
   for (const x of S.techs) { x.has3d = !!S.motion[x.id]; x.key = jamo([x.ko, x.en, ALIAS[x.id] || ''].join(' ')); S.byId.set(x.id, x); }
@@ -87,11 +90,12 @@ function mergeMine() {
 async function select(id) {
   const x = S.byId.get(id) || S.byId.get('shrimp'); const token = ++S.load;
   S.cur = x; S.t = 0; S.step = 0; S.pan = [0, 0, 0]; S.playing = true; S.autocam = true; S.spin = false; S.view = null; S.clip = null; S.steps = []; S.ktimes = []; S.solo = false;
+  const cid = x.has3d ? clipOf(x) : null; S.clipId = cid;
   renderHead(); renderCoach(); markList(); savePrefs(); poke();
   try {
     if (x.has3d) {
-      veil('동작을 불러오는 중'); const c = await loadClip(x.id); if (token !== S.load) return;
-      S.clip = c; S.steps = S.motion[x.id]; S.solo = (S.motion._solo || []).includes(x.id); S.ktimes = S.steps.map(s => c.times[Math.min(s.key, c.times.length - 1)]);
+      veil('동작을 불러오는 중'); const c = await loadClip(cid); if (token !== S.load) return;
+      S.clip = c; S.steps = S.motion[cid]; S.solo = (S.motion._solo || []).includes(cid); S.ktimes = S.steps.map(s => c.times[Math.min(s.key, c.times.length - 1)]);
     } else { if (!idle) { veil('불러오는 중'); idle = await loadClip('doubleleg'); } if (token !== S.load) return; }
     veil(null);
   } catch (e) { if (token === S.load) veil('동작 파일을 불러오지 못했어요. 연결을 확인하고 다시 눌러 주세요'); return; }
@@ -245,7 +249,7 @@ function markList() {
 // ---------- head and coaching card ----------
 function renderHead() {
   const c = S.cur, [rule, col] = BELT_RULE[c.belt] || BELT_RULE.W;
-  $('h-cat').textContent = c.user ? '내 기술' : (S.cats.find(k => k.id === c.cat)?.ko || ''); $('h-belt').textContent = rule; $('h-belt').style.color = col;
+  $('h-cat').textContent = c.user ? '내 기술' : (S.cats.find(k => k.id === c.cat)?.ko || '') + (S.clipId && S.clipId !== c.id ? ' (노기)' : ''); $('h-belt').textContent = rule; $('h-belt').style.color = col;
   $('h-name').textContent = c.ko; $('h-en').textContent = c.en; $('h-desc').textContent = c.desc;
   $('memo-where').textContent = '지금 보는 기술: ' + c.ko;
 }
@@ -279,14 +283,14 @@ function veil(text) { $('veil').hidden = !text; if (text) $('veil').textContent 
 let nogi = null;
 // the figure in shorts is only fetched when it is chosen; until it is there people stay in the gi
 function applyLook() {
-  if (S.wear && !stage.body.nogi) nogi ||= inflate(ver('data/nogi.z.json')).then(b => { stage.addNogi(b); applyLook(); }).catch(() => { nogi = null; S.wear = 0; applyLook(); savePrefs(); if (!$('look').hidden) renderLook(); tip('노기 복장을 받지 못했습니다. 연결을 확인하고 다시 골라 주세요.', 4000); });
+  if (S.wear && !stage.body.nogi) nogi ||= inflate(ver('data/nogi.z.json')).then(b => { stage.addNogi(b); applyLook(); }).catch(() => { nogi = null; S.wear = 0; applyLook(); rewear(); savePrefs(); if (!$('look').hidden) renderLook(); tip('노기 복장을 받지 못했습니다. 연결을 확인하고 다시 골라 주세요.', 4000); });
   ['A', 'B'].forEach((w, i) => { const p = S.look[w]; stage.look[i] = { wear: S.wear ? 'nogi' : 'gi', skin: SKIN[i], gi: GI[p.gi][2], belt: BELT[p.belt][2], bar: p.belt === 4 ? [.42, .012, .012] : [.010, .010, .012], grau: p.grau }; });
   poke(); shown = false;
 }
 function renderLook() {
   const box = $('look-body'); box.textContent = '';
   const both = el('div', 'look-grp'), wl = el('div', 'look-line'), wr = el('div', 'seg'); wl.append(el('span', null, '복장'), el('b', null, S.wear ? '노기' : '도복')); wr.setAttribute('role', 'radiogroup'); wr.setAttribute('aria-label', '복장');
-  ['도복', '노기 (반바지)'].forEach((n, i) => { const b = el('button', null, n); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', S.wear === i); b.setAttribute('aria-pressed', S.wear === i); b.addEventListener('click', () => { S.wear = i; applyLook(); savePrefs(); renderLook(); }); wr.append(b); });
+  ['도복', '노기 (반바지)'].forEach((n, i) => { const b = el('button', null, n); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', S.wear === i); b.setAttribute('aria-pressed', S.wear === i); b.addEventListener('click', () => { S.wear = i; applyLook(); rewear(); savePrefs(); renderLook(); }); wr.append(b); });
   both.append(wl, wr); if (S.wear) both.append(el('p', 'look-hint', '깃이나 소매를 잡는 기술은 도복으로 보는 것이 정확합니다.')); box.append(both);
   for (const [w, title] of [['A', '기술을 거는 사람'], ['B', '받아 주는 사람']]) {
     const p = S.look[w], g = el('div', 'look-grp'); g.append(el('div', 'who', title));
