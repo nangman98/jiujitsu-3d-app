@@ -1,8 +1,8 @@
 // The 3D stage: two skinned people in gi on a mat, one key light with a soft shadow, drawn with WebGL2.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { growHair, MID, STYLES } from './hair.js?v=618ec0146e';
-import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=618ec0146e';
+import { growHair, MID, STYLES } from './hair.js?v=3a47860c73';
+import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=3a47860c73';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
