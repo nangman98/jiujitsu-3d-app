@@ -1,7 +1,7 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=ddfd6055e1';
-import { Stage } from './stage.js?v=ddfd6055e1';
-import { jamo, fromKeys } from './hangul.js?v=ddfd6055e1';
+import { inflate, Skeleton, Clip } from './clip.js?v=d398218236';
+import { Stage } from './stage.js?v=d398218236';
+import { jamo, fromKeys } from './hangul.js?v=d398218236';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -157,11 +157,11 @@ function advance(dt, now) {
   const a = rad(S.az), e = rad(S.el), fw = [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)], rt = [-Math.sin(a), Math.cos(a), 0];
   const up = [fw[1] * rt[2] - fw[2] * rt[1], fw[2] * rt[0] - fw[0] * rt[2], fw[0] * rt[1] - fw[1] * rt[0]];
   if (!fitIdx) fitIdx = FIT.map(n => { const j = fig.names.indexOf(n), [r, f] = FITR[n.replace(/_[lr]$/, '')]; return [j, r, [0, 1, 2].map(a => skel.head[j * 3 + a] + (skel.tail[j * 3 + a] - skel.head[j * 3 + a]) * f)]; });
-  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z1 = -1e9, zs = 0, n = 0;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, zs = 0, n = 0; const pts = [];
   for (let w = 0; w < (S.solo ? 1 : 2); w++) for (const [j, br, h] of fitIdx) {
     const m = (w * fig.names.length + j) * 16, P = [0, 1, 2].map(r => M[m + r] * h[0] + M[m + 4 + r] * h[1] + M[m + 8 + r] * h[2] + M[m + 12 + r]);
     const x = P[0] * rt[0] + P[1] * rt[1], y = P[0] * up[0] + P[1] * up[1] + P[2] * up[2], z = P[0] * fw[0] + P[1] * fw[1] + P[2] * fw[2];
-    x0 = Math.min(x0, x - br); x1 = Math.max(x1, x + br); y0 = Math.min(y0, y - br); y1 = Math.max(y1, y + br); z1 = Math.max(z1, z); zs += z; n++;
+    x0 = Math.min(x0, x - br); x1 = Math.max(x1, x + br); y0 = Math.min(y0, y - br); y1 = Math.max(y1, y + br); zs += z; n++; pts.push(x, y, z, br);
   }
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = zs / n, tgt = [0, 1, 2].map(r => rt[r] * mx + up[r] * my + fw[r] * mz);
   const cv = stage.canvas, asp = cv.width / Math.max(1, cv.height);
@@ -174,7 +174,8 @@ function advance(dt, now) {
   const cb = beside ? .03 : clamp((ch - ((sheet || $('coach-body')).getBoundingClientRect().top - top) + 10) / ch, 0, .6), ct = clamp(($('h-name').getBoundingClientRect().bottom - top + 6) / ch, 0, .3);
   const cover = cb - ct, fitV = Math.max(.3, .96 - cb - ct);
   const side = beside ? clamp($('coach').offsetWidth / Math.max(1, cv.clientWidth), 0, .6) : 0;   // sideways, the people go into the part of the screen that the caption leaves free
-  const d = Math.max(((x1 - x0) / 2 + .04) / (tanH * .95 * (1 - side)), ((y1 - y0) / 2 + .03) / (tanV * fitV)) + .35 * (z1 - mz);
+  // every part must fit as the camera sees it: what is nearer to the camera looks bigger, so each part asks for its own distance (a leg raised towards the camera used to leave the screen)
+  let d = 0; for (let i = 0; i < pts.length; i += 4) d = Math.max(d, pts[i + 2] - mz + Math.max((Math.abs(pts[i] - mx) + pts[i + 3] + .04) / (tanH * .95 * (1 - side)), (Math.abs(pts[i + 1] - my) + pts[i + 3] + .03) / (tanV * fitV)));
   const k = first ? 1 : 1 - Math.exp(-dt * 2.2);
   for (let r = 0; r < 3; r++) S.tgt[r] += (tgt[r] - S.tgt[r]) * k;
   if (S.autocam) S.dist += (Math.min(6, d) - S.dist) * k;
