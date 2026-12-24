@@ -1,7 +1,7 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=8f64e90efe';
-import { Stage } from './stage.js?v=8f64e90efe';
-import { jamo, fromKeys } from './hangul.js?v=8f64e90efe';
+import { inflate, Skeleton, Clip } from './clip.js?v=cb9a89c951';
+import { Stage } from './stage.js?v=cb9a89c951';
+import { jamo, fromKeys } from './hangul.js?v=cb9a89c951';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -42,6 +42,7 @@ const S = {
   t: 0, playing: true, speed: .5, mirror: false, autocam: true, spin: false, step: 0,
   az: -50, el: 26, dist: 3, goal: null, tgt: [0, 0, .5], pan: [0, 0, 0], snap: true, drag: null, wake: 0,
   filter: 'all', query: '', kind: 0, hinted: false,
+  wear: 0,                                                      // 0 in the gi, 1 in shorts
   look: { A: { gi: 0, belt: 1, grau: 2 }, B: { gi: 2, belt: 2, grau: 1 } },
   maxDpr: 2,
 };
@@ -52,6 +53,7 @@ const store = { db: null, memos: [], mine: [], local: { memos: [], mine: [] } };
 function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem('bjj3d') || '{}');
+    if (p.wear === 1) S.wear = 1;
     for (const w of 'AB') for (const [k, n] of [['gi', GI.length], ['belt', BELT.length], ['grau', 5]]) { const v = p.look?.[w]?.[k]; if (Number.isInteger(v) && v >= 0 && v < n) S.look[w][k] = v; }
     if ([.25, .5, 1, 2].includes(p.speed)) S.speed = p.speed;
     S.last = typeof p.last === 'string' ? p.last : null;
@@ -60,7 +62,7 @@ function loadPrefs() {
   } catch { /* storage can be missing; the app works without it */ }
 }
 function savePrefs() {
-  try { localStorage.setItem('bjj3d', JSON.stringify({ look: S.look, speed: S.speed, hinted: S.hinted, last: S.cur?.id, memos: store.local.memos, mine: store.local.mine })); } catch { /* same */ }
+  try { localStorage.setItem('bjj3d', JSON.stringify({ look: S.look, wear: S.wear, speed: S.speed, hinted: S.hinted, last: S.cur?.id, memos: store.local.memos, mine: store.local.mine })); } catch { /* same */ }
 }
 
 // ---------- data ----------
@@ -272,12 +274,18 @@ function renderView() {
 function veil(text) { $('veil').hidden = !text; if (text) $('veil').textContent = text; }
 
 // ---------- look picker ----------
+let nogi = null;
+// the figure in shorts is only fetched when it is chosen; until it is there people stay in the gi
 function applyLook() {
-  ['A', 'B'].forEach((w, i) => { const p = S.look[w]; stage.look[i] = { skin: SKIN[i], gi: GI[p.gi][2], belt: BELT[p.belt][2], bar: p.belt === 4 ? [.42, .012, .012] : [.010, .010, .012], grau: p.grau }; });
+  if (S.wear && !stage.body.nogi) nogi ||= inflate(ver('data/nogi.z.json')).then(b => { stage.addNogi(b); applyLook(); }).catch(() => { nogi = null; S.wear = 0; applyLook(); savePrefs(); if (!$('look').hidden) renderLook(); tip('노기 복장을 받지 못했습니다. 연결을 확인하고 다시 골라 주세요.', 4000); });
+  ['A', 'B'].forEach((w, i) => { const p = S.look[w]; stage.look[i] = { wear: S.wear ? 'nogi' : 'gi', skin: SKIN[i], gi: GI[p.gi][2], belt: BELT[p.belt][2], bar: p.belt === 4 ? [.42, .012, .012] : [.010, .010, .012], grau: p.grau }; });
   poke(); shown = false;
 }
 function renderLook() {
   const box = $('look-body'); box.textContent = '';
+  const both = el('div', 'look-grp'), wl = el('div', 'look-line'), wr = el('div', 'seg'); wl.append(el('span', null, '복장'), el('b', null, S.wear ? '노기' : '도복')); wr.setAttribute('role', 'radiogroup'); wr.setAttribute('aria-label', '복장');
+  ['도복', '노기 (반바지)'].forEach((n, i) => { const b = el('button', null, n); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', S.wear === i); b.setAttribute('aria-pressed', S.wear === i); b.addEventListener('click', () => { S.wear = i; applyLook(); savePrefs(); renderLook(); }); wr.append(b); });
+  both.append(wl, wr); if (S.wear) both.append(el('p', 'look-hint', '깃이나 소매를 잡는 기술은 도복으로 보는 것이 정확합니다.')); box.append(both);
   for (const [w, title] of [['A', '기술을 거는 사람'], ['B', '받아 주는 사람']]) {
     const p = S.look[w], g = el('div', 'look-grp'); g.append(el('div', 'who', title));
     const line = (label, value) => { const l = el('div', 'look-line'); l.append(el('span', null, label), el('b', null, value)); return l; };
@@ -286,7 +294,7 @@ function renderLook() {
     const gi = el('div', 'sw-row'); gi.setAttribute('role', 'radiogroup'); GI.forEach((c, i) => gi.append(pick('sw', 'gi', i, c[0], c[1])));
     const belt = el('div', 'sw-row'); belt.setAttribute('role', 'radiogroup'); BELT.forEach((c, i) => belt.append(pick('sw belt' + (i === 4 ? ' black' : ''), 'belt', i, c[0], c[1])));
     const grau = el('div', 'sw-row'); grau.setAttribute('role', 'radiogroup'); for (let i = 0; i < 5; i++) grau.append(pick('num', 'grau', i, String(i)));
-    g.append(line('도복', GI[p.gi][0]), gi, line('띠', BELT[p.belt][0]), belt, line('그랄', p.grau + '개'), grau); box.append(g);
+    g.append(line(S.wear ? '반바지' : '도복', GI[p.gi][0]), gi); if (!S.wear) g.append(line('띠', BELT[p.belt][0]), belt, line('그랄', p.grau + '개'), grau); box.append(g);
   }
 }
 
