@@ -1,7 +1,7 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=7b558853c2';
-import { Stage } from './stage.js?v=7b558853c2';
-import { jamo, fromKeys } from './hangul.js?v=7b558853c2';
+import { inflate, Skeleton, Clip } from './clip.js?v=b42e0b8c38';
+import { Stage } from './stage.js?v=b42e0b8c38';
+import { jamo, fromKeys } from './hangul.js?v=b42e0b8c38';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -46,7 +46,7 @@ const S = {
   look: { A: { gi: 0, belt: 1, grau: 2 }, B: { gi: 2, belt: 2, grau: 1 } },
   maxDpr: 2,
 };
-let stage, skel, idle, M, fig; const clips = new Map(); const glow = new Float32Array(32);
+let stage, skel, idle, M, fig; const clips = new Map(); const glow = new Float32Array(32), glowAt = new Float32Array(32);
 const store = { db: null, memos: [], mine: [], local: { memos: [], mine: [] } };
 
 // ---------- saved choices (this browser only) ----------
@@ -119,14 +119,15 @@ function setMirror() { S.mirror = !S.mirror; S.goal = [-S.az, S.el]; S.az = -S.a
 function poke() { S.wake = performance.now() + 2500; }
 
 // a named body point of one person, in world space (used for the glowing "look here" marks)
-const POINT = { palm: ['hand_', null], wrist: ['hand_', 0], elbow: ['lowerarm_', 0], shoulder: ['upperarm_', 0], knee: ['calf_', 0], ankle: ['foot_', 0], sole: ['foot_', 1] };
-const CENTER = { pelvis: 'pelvis', head: 'head', neck: 'neck_01', chest: 'spine_03' };
+const POINT = { palm: ['hand_', null], wrist: ['hand_', 0], elbow: ['lowerarm_', 0], shoulder: ['upperarm_', 0], knee: ['calf_', 0], ankle: ['foot_', 0], sole: ['foot_', 1], heel: ['foot_', 0], toe: ['ball_', 1], calf: ['calf_', .4], thigh: ['thigh_', .5], hip: ['thigh_', 0] };
+const CENTER = { pelvis: 'pelvis', belly: 'spine_01', chestb: 'spine_03', face: 'head', head: 'head', neck: 'neck_01', chest: 'spine_03' };
 function point(who, name) {
   const J = (n) => fig.names.indexOf(n), s = name.slice(-1), b = name.slice(0, -2), H = skel.head, T = skel.tail; let j, r;
-  if (POINT[b]) { j = J(POINT[b][0] + s); const k = POINT[b][1] === null ? J('middle_01_' + s) : j, src = POINT[b][1] ? T : H; r = [src[k * 3], src[k * 3 + 1], src[k * 3 + 2]]; if (b === 'knee') r[1] -= .05; }
+  if (POINT[b]) { j = J(POINT[b][0] + s); const k = POINT[b][1] === null ? J('middle_01_' + s) : j, f = POINT[b][1] || 0; r = [0, 1, 2].map(a => H[k * 3 + a] + (T[k * 3 + a] - H[k * 3 + a]) * f); if (b === 'knee') r[1] -= .05; }
   else { j = J(CENTER[name] || 'pelvis'); r = [0, 1, 2].map(a => (H[j * 3 + a] + T[j * 3 + a]) / 2); }
   const m = (who * fig.names.length + j) * 16;
-  return [0, 1, 2].map(a => M[m + a] * r[0] + M[m + 4 + a] * r[1] + M[m + 8 + a] * r[2] + M[m + 12 + a]);
+  const cloth = ['elbow', 'shoulder', 'knee', 'calf', 'thigh', 'hip'].includes(b) || ['chest', 'chestb', 'pelvis', 'belly'].includes(name) ? 1 : 0;      // these lie under the gi
+  return Object.assign([0, 1, 2].map(a => M[m + a] * r[0] + M[m + 4 + a] * r[1] + M[m + 8 + a] * r[2] + M[m + 12 + a]), { rest: [...r, cloth] });
 }
 
 let fitIdx = null;
@@ -144,7 +145,7 @@ function advance(dt, now) {
   const F = S.steps.length ? S.steps[S.step].focus : []; let near = 0;
   if (F.length) near = Math.max(0, 1 - Math.abs(S.t - S.ktimes[S.step]) / 1.1) * (.72 + .28 * Math.sin(now * .005));
   glow.fill(0);
-  ['A', 'B'].forEach((w, wi) => F.filter(f => f[0] === w).slice(0, 4).forEach((f, i) => { const pt = point(wi, f.slice(2)); glow.set([pt[0], pt[1], pt[2], near], wi * 16 + i * 4); }));
+  ['A', 'B'].forEach((w, wi) => F.filter(f => f[0] === w).slice(0, 4).forEach((f, i) => { const pt = point(wi, f.slice(2)); glow.set([pt[0], pt[1], pt[2], near], wi * 16 + i * 4); glowAt.set(pt.rest, wi * 16 + i * 4); }));
 
   // camera: ease toward the angle chosen for this point, and keep both people in frame
   const first = S.snap;
@@ -197,7 +198,7 @@ function frame(now) {
   const moving = (S.playing && S.clip) || S.drag || S.spin || now < S.wake || glow[3] > 0 || glow[19] > 0;
   if (!moving && shown) return;
   if (!advance(dt, now)) return;
-  stage.render(M, S.cam, glow, S.mirror, S.solo ? 1 : 2); shown = true;
+  stage.render(M, S.cam, glow, S.mirror, S.solo ? 1 : 2, glowAt); shown = true;
   // if the device cannot keep up, trade sharpness and shadow detail for smooth motion
   if (dt > .042) slow++; else slow = Math.max(0, slow - 2);
   if (slow > 45 && (S.maxDpr > 1 || stage.level > 0)) { slow = 0; if (S.maxDpr > 1.5) S.maxDpr = 1.5; else if (stage.level > 0) stage.quality(stage.level - 1); else S.maxDpr = 1; }

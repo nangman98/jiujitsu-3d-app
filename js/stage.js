@@ -1,8 +1,8 @@
 // The 3D stage: two skinned people in gi on a mat, one key light with a soft shadow, drawn with WebGL2.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { growHair, MID, STYLES } from './hair.js?v=7b558853c2';
-import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=7b558853c2';
+import { growHair, MID, STYLES } from './hair.js?v=b42e0b8c38';
+import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=b42e0b8c38';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -76,7 +76,7 @@ vec3 tone(vec3 c){ c=max(c,0.0); c=(c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); ret
 // The rest pose faces -y with z up and the left arm on +x, arms held down and out; seams, tape and patches are placed in that space.
 const SKIN_F = HEAD + `
 in vec3 wpos; in vec3 wnor; in vec3 rpos; in vec3 rnor; in vec3 vex; flat in int vmat;
-uniform vec3 skinCol; uniform vec3 giCol; uniform vec3 beltCol; uniform vec3 barCol; uniform int grau; uniform int who; uniform vec4 glow[4]; uniform vec3 glowCol;
+uniform vec3 skinCol; uniform vec3 giCol; uniform vec3 beltCol; uniform vec3 barCol; uniform int grau; uniform int who; uniform vec4 glow[4]; uniform vec4 glowAt[4]; uniform vec3 glowCol;       // glowAt: the same point in the rest pose, w: 1 if it is under the cloth
 uniform sampler2D patchTex; uniform highp sampler3D creaseTex; in float moved; in float squeeze; uniform float mir; uniform vec3 hairCol; uniform float beard; uniform int hairy;
 const float BROWZ=1.6660, LIPZ=1.5945;
 float hairline(vec2 p){ return 1.664-0.50*p.y-0.9*max(p.y,0.0)-1.9*max(abs(p.x)-0.055,0.0); }
@@ -189,7 +189,9 @@ void main(){
   if(vmat==0){ float wrap=max((dot(N,L)+0.35)/1.35,0.0); col+=alb*key*vec3(0.95,0.32,0.18)*(wrap-nl)*mix(0.35,1.0,sh)*0.45*ao;       // light bleeding through skin
     vec3 R=reflect(-V,N); float Fr=0.035+0.55*F, tight=mix(10.0,46.0,wet);                                                          // the lamps of the hall mirrored in damp skin
     col+=Fr*ao*(1.0+wet)*spec/0.045*(vec3(0.55,0.68,0.90)*1.9*pow(max(dot(R,RIM1),0.0),tight)+vec3(1.0)*2.6*pow(max(dot(R,RIM2),0.0),tight)+vec3(0.9)*0.55*smoothstep(0.25,0.95,R.z)); }
-  for(int i=0;i<4;i++) if(glow[i].w>0.0){ float g=exp(-pow(length(wpos-glow[i].xyz)/0.085,2.0)); col=mix(col,glowCol*1.5,g*glow[i].w*0.75); }
+  for(int i=0;i<4;i++) if(glow[i].w>0.0){ float g=exp(-pow(length(wpos-glow[i].xyz)/(vmat==0?0.085:0.12),2.0))*smoothstep(0.24,0.13,length(rpos-glowAt[i].xyz));     // only the part that is meant, not what happens to be near it
+    if(vmat!=0&&glowAt[i].w<0.5) g=0.0; float lit=dot(col,vec3(0.3,0.6,0.1)); vec3 tint=vmat==0?(col*0.55+lit*0.55+0.05)*glowCol*1.75:(lit*0.85+0.06)*vec3(1.55,0.52,0.13);       // clear orange on cloth, or it reads as bare skin
+    col=mix(col,tint,g*glow[i].w*0.8); }
   frag=vec4(tone(col),1.0);
 }`;
 
@@ -481,9 +483,9 @@ export class Stage {
       gl.drawArrays(gl.TRIANGLES, 0, 6); });
     gl.enable(gl.DEPTH_TEST);
   }
-  // M: Float32Array(2·nb·16) skin matrices. cam: {eye, at, tanH, tanV, shiftY}. glow: Float32Array(2·4·4). mirror flips left and right.
+  // M: Float32Array(2·nb·16) skin matrices. cam: {eye, at, tanH, tanV, shiftY}. glow: Float32Array(2·4·4), glowAt: the same points in the rest pose. mirror flips left and right.
   // people: 1 draws only the first person (drills done alone)
-  render(M, cam, glow, mirror, people = 2) {
+  render(M, cam, glow, mirror, people = 2, glowAt = null) {
     const gl = this.gl, nb = this.nb, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
     for (let p = 0; p < 2; p++) this.fig.caps.forEach((c, i) => {
       const m = (p * nb + c[0]) * 16, o = (p * 18 + i) * 4;
@@ -527,7 +529,7 @@ export class Stage {
       const l = this.look[p], u = this.skin.u;
       gl.uniformMatrix4fv(u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(u.fold, this.fw[p]); gl.uniform1fv(u.flex, this.flex[p]); gl.uniform1i(u.who, p); gl.uniform1i(u.hairy, (l.hair ?? 'curly') === 'none' ? 0 : 1); gl.uniform3fv(u.hairCol, l.hairCol ?? HAIR_COL[p]); gl.uniform1f(u.beard, l.beard ?? BEARD[p]); gl.uniform1i(u.grau, l.grau);
       gl.uniform3fv(u.skinCol, l.skin); gl.uniform3fv(u.giCol, l.gi); gl.uniform3fv(u.beltCol, l.belt); gl.uniform3fv(u.barCol, l.bar);
-      gl.uniform4fv(u.glow, glow, p * 16, 16); this.person(p);
+      gl.uniform4fv(u.glow, glow, p * 16, 16); if (glowAt) gl.uniform4fv(u.glowAt, glowAt, p * 16, 16); this.person(p);
     }
     common(this.hair); gl.uniform1i(this.hair.u.soft, this.soft ? 1 : 0); if (this.soft) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     for (let p = 0; p < people; p++) { gl.uniform1i(this.hair.u.who, p); gl.uniform3fv(this.hair.u.hairCol, this.look[p].hairCol ?? HAIR_COL[p]); const m = (p * nb + this.fig.names.indexOf('head')) * 16, far = Math.hypot(...[0, 1, 2].map(r => M[m + r] * MID[0] + M[m + 4 + r] * MID[1] + M[m + 8 + r] * MID[2] + M[m + 12 + r] - cam.eye[r])), pixel = 2 * cam.tanV / h;
