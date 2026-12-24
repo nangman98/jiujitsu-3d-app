@@ -1,7 +1,8 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=37971a4844';
-import { Stage } from './stage.js?v=37971a4844';
-import { jamo, fromKeys } from './hangul.js?v=37971a4844';
+import { inflate, Skeleton, Clip } from './clip.js?v=aaec8859f2';
+import { INBOX_KEY, sendCorrection } from './inbox.js?v=aaec8859f2';
+import { Stage } from './stage.js?v=aaec8859f2';
+import { jamo, fromKeys } from './hangul.js?v=aaec8859f2';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -236,7 +237,7 @@ function renderList() {
     if (r.sec) { const h = el('div', 'sec'); h.append(el('span', 'no', String(r.no).padStart(2, '0')), el('span', null, r.sec), el('span', 'n', String(r.n))); f.append(h); continue; }
     const x = r.x, b = el('button', 'item' + (x.has3d ? ' has3d' : '')); b.type = 'button'; b.dataset.id = x.id; n++;
     const nm = el('span', 'nm'); nm.append(el('span', 'ko', x.ko), el('span', 'en', x.en)); b.append(nm);
-    if (x.has3d) b.append(el('span', 'badge', '3D')); else if (x.user) b.append(el('span', 'badge mine', '내 기술'));
+    if (x.user) b.append(el('span', 'badge mine', '내 기술'));   // every listed technique has a motion, so only one's own additions are marked
     if (S.cur && x.id === S.cur.id) b.setAttribute('aria-current', 'true');
     f.append(b);
   }
@@ -322,17 +323,30 @@ function closeRail() { if (!$('rail').classList.contains('open')) return; $('rai
 function renderMemo() {
   const box = $('memo-kinds'); box.textContent = '';
   KINDS.forEach((k, i) => { const b = el('button', 'chip', k); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', i === S.kind); b.addEventListener('click', () => { S.kind = i; renderMemo(); }); box.append(b); });
-  const own = !!store.db;   // only the owner's notes go where Claude reads them; a visitor's stay in the visitor's browser
-  $('memo-text').placeholder = own ? MEMO_HINT[S.kind] : '연습하면서 기억해 둘 점을 적어 보세요'; box.hidden = !own;
-  $('memo-fine').textContent = own ? '여기 적은 메모는 Claude가 읽을 수 있어요. 프로젝트 채팅에서 "앱 메모 확인해줘"라고 하면 반영합니다.' : '메모는 이 기기의 브라우저에만 저장됩니다. 다른 사람에게는 보이지 않습니다.';
+  const own = !!store.db, send = sends();   // the owner's notes go to the page's own store, a visitor's are mailed to the owner
+  $('memo-text').placeholder = own || send ? MEMO_HINT[S.kind] : '연습하면서 기억해 둘 점을 적어 보세요'; box.hidden = !own && !send;
+  $('memo-who').hidden = !send; $('memo-save').textContent = send ? '보내기' : '저장';
+  $('memo-fine').textContent = own ? '여기 적은 메모는 Claude가 읽을 수 있어요. 프로젝트 채팅에서 "앱 메모 확인해줘"라고 하면 반영합니다.' : send ? '보내면 만든 사람에게 메일로 전달됩니다. 메일을 전해 주는 서비스(Web3Forms)에 적은 글과 접속 정보(IP 주소 등)가 함께 저장됩니다. 연락처 같은 개인정보는 적지 마세요.' : '메모는 이 기기의 브라우저에만 저장됩니다. 다른 사람에게는 보이지 않습니다.';
   const ul = $('memo-list'); ul.textContent = '';
   const all = [...store.local.memos.map((m, i) => ({ ...m, local: i })), ...store.memos];
   for (const m of all.slice(0, 30)) {
     const li = el('li'), meta = el('div', 'meta'); meta.append(el('span', null, String(m.at || '').slice(0, 10)), el('span', null, String(m.kind || '')), el('span', null, String(m.name || '') + (m.point ? ` · POINT ${String(m.point).padStart(2, '0')}` : '')));
-    if (m.local != null) meta.append(el('span', null, '이 기기에만 있음')); else if (m.status === 'done') meta.append(el('span', 'st', '반영됨'));
+    if (m.sent) meta.append(el('span', 'st', '보냄'));
+    else if (m.local != null) {
+      meta.append(el('span', null, m.sent === false ? '못 보냄' : '이 기기에만 있음'));
+      if (send && m.sent === false) { const again = el('button', null, '다시 보내기'); again.type = 'button'; again.addEventListener('click', () => { again.disabled = true; mail(store.local.memos[m.local]); }); meta.append(again); }
+    } else if (m.status === 'done') meta.append(el('span', 'st', '반영됨'));
     const del = el('button', null, '지우기'); del.type = 'button'; del.addEventListener('click', () => removeMemo(m)); meta.append(del);
     li.append(meta, el('div', 'body', String(m.text || ''))); if (m.reply) li.append(el('div', 'reply', 'Claude: ' + String(m.reply))); ul.append(li);
   }
+}
+// Only what is written while the sheet says it will be sent is ever sent. Notes kept from before stay on the device.
+function sends() { return !store.db && !window.claude && !!INBOX_KEY; }
+async function mail(m) {
+  note('memo-note', '보내는 중');
+  try { await sendCorrection(INBOX_KEY, m, VER); m.sent = true; note('memo-note', '보냈어요. 고맙습니다'); }
+  catch { m.sent = false; note('memo-note', '보내지 못했어요. 아래에서 다시 보낼 수 있어요', true); }
+  savePrefs(); renderMemo();
 }
 function note(id, text, warn) { const n = $(id); n.textContent = text; n.classList.toggle('warn', !!warn); }
 async function saveMemo() {
@@ -340,6 +354,12 @@ async function saveMemo() {
   if (!text) { note('memo-note', '내용을 먼저 적어 주세요', true); return; }
   const doc = { at: new Date().toISOString(), kind: KINDS[S.kind], tech: S.cur.id, name: S.cur.ko, point: S.clip ? S.step + 1 : 0, text, status: 'new' };
   $('memo-save').disabled = true;
+  if (sends()) {
+    Object.assign(doc, { sent: false, title: S.clip ? $('c-title').textContent : '', wear: S.wear ? '노기' : '도복', who: $('memo-name').value.trim() });
+    store.local.memos.unshift(doc); savePrefs(); await mail(doc);
+    $('memo-save').disabled = false; if (ta.value.trim() === text) ta.value = '';   // kept in the list below, sent or not
+    return;
+  }
   try { if (!store.db) throw 0; await store.db.collection('memos').add(doc); note('memo-note', '저장했어요'); }
   catch { store.local.memos.unshift(doc); savePrefs(); note('memo-note', '이 기기에 저장했어요'); }
   $('memo-save').disabled = false; ta.value = ''; renderMemo();
@@ -366,8 +386,9 @@ async function removeMine() {
 }
 // The wording follows who is looking: the owner leaves notes for Claude, everyone else keeps private notes in their own browser.
 function roleLabels() {
-  const own = !!store.db;
-  $('memo-open').textContent = $('memo-h').textContent = own ? '메모 남기기' : '내 메모';
+  const own = !!store.db, send = sends();
+  $('memo-open').textContent = $('memo-h').textContent = own ? '메모 남기기' : send ? '첨삭 남기기' : '내 메모';
+  for (const b of document.querySelectorAll('.js-memo')) b.textContent = send ? '첨삭 남기기' : '메모';
   $('add-hint').textContent = own ? '이름과 순서를 적으면 목록에 바로 들어갑니다. 3D 동작이 필요하면 메모에 남겨 주세요.' : '이름과 순서를 적으면 이 기기의 목록에 바로 들어갑니다.';
 }
 async function connectStore() {

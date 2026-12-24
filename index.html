@@ -20,7 +20,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="app.css?v=37971a4844">
+<link rel="stylesheet" href="app.css?v=aaec8859f2">
 </head>
 <body>
 <div class="app" id="app">
@@ -116,6 +116,7 @@
   <p class="hint" id="memo-where"></p>
   <div class="chips kinds" id="memo-kinds" role="radiogroup" aria-label="메모 종류"></div>
   <textarea id="memo-text" rows="5" maxlength="1000" aria-label="메모 내용"></textarea>
+  <label class="field" id="memo-who" for="memo-name" hidden>이름이나 별명 (없어도 됩니다)<input id="memo-name" type="text" maxlength="20" autocomplete="off"></label>
   <div class="row"><span class="note" id="memo-note" role="status"></span><button type="button" class="btn primary" id="memo-save">저장</button></div>
   <p class="fine" id="memo-fine"></p>
   <ul class="memos" id="memo-list"></ul>
@@ -132,6 +133,6 @@
   <div class="row"><span class="note" id="add-note" role="status"></span><button type="button" class="btn primary" id="add-save">목록에 넣기</button></div>
 </section>
 
-<script type="module" src="js/main.js?v=37971a4844"></script>
+<script type="module" src="js/main.js?v=aaec8859f2"></script>
 </body>
 </html>
