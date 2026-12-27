@@ -1,7 +1,7 @@
 // Cloth that a hand holds. The gi is skinned to its wearer, so a lapel would stay on the chest while the partner's fist closes on air.
 // A tug names the point of the cloth that is held (place on the resting body) and the hand that holds it; that point is carried into the
 // fist and the cloth around it follows, less and less with distance, like a tent pulled up at one spot.
-// { on: 'B', at: [x, y, z], along: [x, y, z], by: 'A.hand_r', t: [start, held, held until, free again], reach: metres }
+// { on: 'B', at: [x, y, z], along: [x, y, z], by: 'A.hand_r', t: [start, held, held until, free again], reach: metres, most: metres the cloth moves at most (the band around the neck gives little) }
 
 export const TUGS = 4;
 export const TUG_V = `
@@ -33,7 +33,8 @@ export function tugUniforms(fig, M, p, list, t) {
     const k = ease((t - g.t[0]) / (g.t[1] - g.t[0])) * (1 - ease((t - g.t[2]) / (g.t[3] - g.t[2]))); if (k <= 0) continue;
     const c = g.bone ?? 'spine_03', a = (p * fig.names.length + fig.names.indexOf(c)) * 16, b = ('AB'.indexOf(g.by[0]) * fig.names.length + fig.names.indexOf(g.by.slice(2))) * 16, F = fist(fig, g.by);
     const held = col(M, a, g.at, 1), hand = col(M, b, F.mid, 1), ax = unit(col(M, a, g.along, 0)); let to = unit(col(M, b, F.line, 0)); if (to[0] * ax[0] + to[1] * ax[1] + to[2] * ax[2] < 0) to = to.map(x => -x);
-    const i = o.n++ * 4; o.at.set([...g.at, g.reach ?? .24], i); o.by.set([...hand.map((x, r) => (x - held[r]) * k), k], i); o.in.set(held, i); o.ax.set(ax, i); o.to.set(to, i);
+    const i = o.n++ * 4; o.at.set([...g.at, g.reach ?? .24], i); const far = Math.min(1, (g.most ?? 9) / (Math.hypot(...hand.map((x, r) => x - held[r])) || 1));
+    o.by.set([...hand.map((x, r) => (x - held[r]) * k * far), k], i); o.in.set(held, i); o.ax.set(ax, i); o.to.set(to, i);
   }
   return o;
 }

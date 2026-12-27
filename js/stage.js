@@ -2,8 +2,8 @@
 // The people are figures without a face or hair, one light and one dark, so that the eye stays on the movement and on the hands.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=4c47bcac80';
-import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=4c47bcac80';
+import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=f4c3243abd';
+import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=f4c3243abd';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -151,6 +151,7 @@ void main(){
     float side=smoothstep(0.020,0.017,abs(rpos.y+0.012))*step(0.10,abs(rpos.x))*step(0.4,abs(rnor.x))*step(rpos.z,1.008);                                                      // a stripe down each side
     alb=mix(alb,pInk*vec3(1.0,0.98,0.94),side*0.9); if(band) alb=mix(giCol*0.55,pInk*0.8,line(rpos.z,1.027,0.0035));
     pt=sewn(vec2((rpos.x-0.075)/0.055,(rpos.z-0.70)/0.11),vec4(0.828125,0.0078125,0.13671875,0.546875),smoothstep(0.3,0.55,-rnor.y)); }
+  if(!gl_FrontFacing) pt=vec3(0.0);      // the inside of the cloth has no patches
   if(vmat!=0&&vmat!=4){
     alb*=0.95+0.07*noise(uv*14.0)+0.03*noise(uv*95.0);
     if(vmat!=5){ vec3 k=vmat==2?vec3(0.75,0.75,1.7):vmat==6?vec3(0.8,0.8,0.9):vec3(0.85,0.8,1.5);                      // creases of heavy cotton: broad ones where the cloth is pushed together, faint small ones everywhere
@@ -178,10 +179,12 @@ void main(){
   col+=(sheen*alb+0.02)*F*vec3(0.75,0.82,0.95)*ao*0.9;
   if(vmat==0||vmat==4){ vec3 R=reflect(-V,N); float Fr=0.035+0.55*F;                                                           // the lamps of the hall on the smooth figure
     col+=Fr*ao*spec/0.045*(vec3(0.55,0.68,0.90)*1.9*pow(max(dot(R,RIM1),0.0),10.0)+vec3(1.0)*2.6*pow(max(dot(R,RIM2),0.0),10.0)+vec3(0.9)*0.55*smoothstep(0.25,0.95,R.z)); }
-  col+=vec3(0.50,0.66,1.0)*rimAmt*pow(1.0-nv,3.0)*(0.35+0.65*ao)*(0.34+dot(alb,vec3(0.4)));                    // a line of light along the outline, so a dark figure stands out from a dark room
-  for(int i=0;i<4;i++) if(glow[i].w>0.0){ float g=exp(-pow(length(wpos-glow[i].xyz)/(vmat==0?0.085:0.12),2.0))*smoothstep(0.24,0.13,length(rpos-glowAt[i].xyz));     // only the part that is meant, not what happens to be near it
-    if(vmat!=0&&glowAt[i].w<0.5) g=0.0; float lit=dot(col,vec3(0.3,0.6,0.1)); vec3 tint=vmat==0?(col*0.55+lit*0.55+0.05)*glowCol*1.75:(lit*0.85+0.06)*vec3(1.55,0.52,0.13);       // clear orange on cloth, or it reads as bare skin
-    col=mix(col,tint,g*glow[i].w*0.8); }
+  float face=abs(dot(normalize(cross(dFdx(wpos),dFdy(wpos))),V));                                             // how squarely the surface itself is seen: in a tight fold the smoothed normal can point away from the camera, and the fold would light up like an outline
+  col+=vec3(0.50,0.66,1.0)*rimAmt*pow(1.0-max(nv,face),3.0)*(0.35+0.65*ao)*(0.34+dot(alb,vec3(0.4)));                    // a line of light along the outline, so a dark figure stands out from a dark room
+  for(int i=0;i<4;i++) if(glow[i].w>0.0){ float d=length(wpos-glow[i].xyz), R=vmat==0?0.070:0.100, e=max(fwidth(d),0.003);                       // a thin bright band around the part that is meant: a soft wash of colour read as a stain on white cloth
+    float g=smoothstep(R-0.007-e,R-0.007,d)*smoothstep(R+0.007+e,R+0.007,d)*smoothstep(0.24,0.13,length(rpos-glowAt[i].xyz));                 // only that part, not what happens to be near it
+    if(vmat!=0&&glowAt[i].w<0.5) g=0.0; float lit=dot(col,vec3(0.3,0.6,0.1));
+    col=mix(col,glowCol*(0.62+0.5*min(lit,1.0)),g*glow[i].w*0.92); }
   frag=vec4(tone(col),1.0);
 }`;
 
@@ -502,7 +505,7 @@ export class Stage {
       common(this.mat); gl.uniform2f(this.mat.u.mid, ctr[0], ctr[1]); gl.uniform3fv(this.mat.u.bg, bg); gl.uniform3fv(this.mat.u.matCol, MAT[0]); gl.uniform3fv(this.mat.u.matCol2, MAT[1]); gl.uniform3fv(this.mat.u.matCol3, studio ? STUDIO[1] : MAT[2]); gl.uniform1i(this.mat.u.studio, studio ? 1 : 0);
       gl.bindVertexArray(this.floor); gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
-    common(this.skin); gl.uniform3f(this.skin.u.glowCol, 1, .33, .12); egg(this.skin); gl.uniform1i(this.skin.u.mono, shot ? 1 : 0); gl.uniform1f(this.skin.u.rimAmt, studio ? 1 : 0);
+    common(this.skin); gl.uniform3f(this.skin.u.glowCol, 1, .36, .10); egg(this.skin); gl.uniform1i(this.skin.u.mono, shot ? 1 : 0); gl.uniform1f(this.skin.u.rimAmt, studio ? 1 : 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.ptex); gl.uniform1i(this.skin.u.patchTex, 1); gl.uniform1f(this.skin.u.mir, mirror ? 1 : 0); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, this.ctex); gl.uniform1i(this.skin.u.creaseTex, 4); foldTex(this.skin);
     for (let p = 0; p < people; p++) {
       const l = looks[p], u = this.skin.u;
