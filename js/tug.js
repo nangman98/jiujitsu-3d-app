@@ -48,7 +48,7 @@ function fist(fig, by) {
   return { mid: [0, 1, 2].map(r => h[r] + (m[r] - h[r]) * .95 + (r ? 0 : out * .030)), line: unit(at('index_01').map((x, r) => x - at('pinky_01')[r])) };
 }
 // how much of a sleeve's width is left when it is pressed onto the arm z metres from the wrist
-const stay = (z) => (.028 + .08 * Math.max(0, z - .05)) / (.056 + .07 * Math.max(0, z - .05));
+const stay = (z) => (.030 + .08 * Math.max(0, z - .05)) / (.056 + .07 * Math.max(0, z - .05));
 export function tugUniforms(fig, M, p, list, t) {
   const o = { n: 0, at: new Float32Array(16), by: new Float32Array(16), in: new Float32Array(16), ax: new Float32Array(16), to: new Float32Array(16), wn: 0, wAt: new Float32Array(16), wAx: new Float32Array(16), wIn: new Float32Array(16) };
   for (const g of list) {
