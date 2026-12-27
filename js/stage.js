@@ -1,9 +1,9 @@
 // The 3D stage: two skinned people in gi on a mat, one key light with a soft shadow, drawn with WebGL2.
+// The people are figures without a face or hair, one light and one dark, so that the eye stays on the movement and on the hands.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { growHair, MID, STYLES } from './hair.js?v=eeff3abc5c';
-import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=eeff3abc5c';
-import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=eeff3abc5c';
+import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=4c47bcac80';
+import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=4c47bcac80';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -16,6 +16,11 @@ layout(location=6) in vec4 fles; layout(location=7) in vec4 flesN; layout(locati
 ${TUG_V}
 layout(location=5) in float zone;                                              // -1: no cloth, 0..3: a sleeve or a leg, 4: torso only
 layout(location=0) in vec3 pos; layout(location=1) in vec3 nor; layout(location=2) in vec4 jidx; layout(location=3) in vec4 jwgt; layout(location=4) in vec4 mat;
+uniform float headJ;                                                           // nobody has a face: what the head bone carries is drawn as a smooth egg
+const vec3 EGGC=vec3(0.0,-0.050,1.650), EGGR=vec3(0.080,0.104,0.119); const float NOSE=0.019;
+vec3 eggAt(vec3 u,float k){                                                    // the head in the direction u: narrower towards the chin, and one smooth ridge where the nose is, so that it shows which way the head is turned
+  float t=u.z+0.29, r=exp(-pow(u.x/0.17,2.0))*exp(-pow(t/(t>0.0?0.27:0.10),2.0))*smoothstep(0.0,-0.3,u.y);
+  vec3 q=EGGC+u*EGGR*((1.0-0.15*smoothstep(0.15,-1.0,u.z))*k); q.y-=NOSE*r; return q; }
 #ifndef DEPTH
 out vec3 wpos; out vec3 wnor; out vec3 rpos; out vec3 rnor; out vec3 vex; out float moved; out float squeeze; flat out int vmat;
 #endif
@@ -30,6 +35,11 @@ void main(){
 #endif
     } }
   float bent=joint<-0.5?0.0:flex[int(joint+0.5)]; p+=fles.xyz*${REACH}*bent;
+  if(mat.x<0.5||mat.x>3.5&&mat.x<4.5){ float s=smoothstep(0.45,0.95,dot(jwgt,vec4(equal(jidx,vec4(headJ)))));
+    if(s>0.0){ vec3 u=normalize((p-EGGC)/EGGR); float k=mat.x>3.5?0.93:1.0;                                             // the eyes stay inside
+      vec3 a=normalize(cross(abs(u.z)>0.9?vec3(1.0,0.0,0.0):vec3(0.0,0.0,1.0),u)), b=cross(u,a), q=eggAt(u,k);
+      vec3 m=normalize(cross(eggAt(normalize(u+a*0.03),k)-q,eggAt(normalize(u+b*0.03),k)-q)); if(dot(m,u)<0.0) m=-m;
+      p=mix(p,q,s); n=mix(n,m,s); } }
   vec4 w = M*vec4(p,1.0);
   vec3 pull=vec3(0.0), slope=vec3(0.0); if(zone>-0.5&&tugs>0) tug(pos,w.xyz,mat3(M),normalize(mat3(M)*n),int(mat.x+0.5),pull,slope); w.xyz+=pull;
 #ifndef DEPTH
@@ -75,14 +85,13 @@ const vec3 KEY=vec3(1.0,0.965,0.91)*2.15, RIM1=vec3(-0.755,0.554,0.352), RIM2=ve
 vec3 tone(vec3 c){ c=max(c,0.0); c=(c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); return pow(clamp(c,0.0,1.0),vec3(1.0/2.2)); }
 `;
 
-// vmat: 0 skin (and hair), 1 jacket (pearl weave), 2 trousers (drill cotton), 3 lapel and collar, 4 eyes, 5 belt
+// vmat: 0 skin, 1 jacket (pearl weave), 2 trousers (drill cotton), 3 lapel and collar, 4 eyes (hidden inside the smooth head), 5 belt, 6 shorts
 // The rest pose faces -y with z up and the left arm on +x, arms held down and out; seams, tape and patches are placed in that space.
 const SKIN_F = HEAD + `
 in vec3 wpos; in vec3 wnor; in vec3 rpos; in vec3 rnor; in vec3 vex; flat in int vmat;
 uniform vec3 skinCol; uniform vec3 giCol; uniform vec3 beltCol; uniform vec3 barCol; uniform int grau; uniform int who; uniform vec4 glow[4]; uniform vec4 glowAt[4]; uniform vec3 glowCol;       // glowAt: the same point in the rest pose, w: 1 if it is under the cloth
-uniform sampler2D patchTex; uniform highp sampler3D creaseTex; in float moved; in float squeeze; uniform float mir; uniform vec3 hairCol; uniform float beard; uniform int hairy;
-const float BROWZ=1.6660, LIPZ=1.5945;
-float hairline(vec2 p){ return 1.664-0.50*p.y-0.9*max(p.y,0.0)-1.9*max(abs(p.x)-0.055,0.0); }
+uniform sampler2D patchTex; uniform highp sampler3D creaseTex; in float moved; in float squeeze; uniform float mir;
+uniform int mono; uniform float rimAmt;       // mono 1: each figure in one colour, for the small step pictures; rimAmt: the line of light along the outline in the dark studio
 out vec4 frag;
 ` + LIGHT + `
 float hash(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5); }
@@ -100,7 +109,7 @@ vec3 tilt(vec3 N, vec3 g, float most){
   vec3 tx=dFdx(rpos),ty=dFdy(rpos),wx=dFdx(wpos),wy=dFdy(wpos); float a=dot(tx,tx),b=dot(tx,ty),c=dot(ty,ty),gx=dot(g,tx),gy=dot(g,ty),dt=max(a*c-b*b,1e-14);
   vec3 gw=(wx*((c*gx-b*gy)/dt)+wy*((a*gy-b*gx)/dt)); gw-=N*dot(gw,N); return normalize(N-gw*min(1.0,most/max(length(gw),1e-4))); }
 void main(){
-  vec3 N=normalize(wnor); vec3 V=normalize(eye-wpos); if(!gl_FrontFacing) N=-N; float wet=0.0;
+  vec3 N=normalize(wnor); vec3 V=normalize(eye-wpos); if(!gl_FrontFacing&&!((vmat==0||vmat==4)&&rpos.z>1.535)) N=-N;      // the smooth head is one surface, whatever lies folded in it (mouth, ears)
   vec3 alb; float rough=0.8, sheen=0.0, spec=0.04, h=0.0;
   vec3 an=abs(rnor);
   vec2 uv = an.y>an.x&&an.y>an.z ? rpos.xz : (an.x>an.z ? rpos.yz : rpos.xy);
@@ -108,30 +117,7 @@ void main(){
   float amt=0.0, groove=0.0; vec3 pt=vec3(0.0);
   float lum=dot(giCol,vec3(0.3,0.6,0.1)); bool pale=lum>0.25;
   vec3 pBg=pale?vec3(0.030,0.040,0.085):vec3(0.66,0.66,0.63), pInk=pale?vec3(0.74,0.74,0.71):vec3(0.028,0.036,0.075), pAcc=vec3(0.60,0.065,0.045);
-  if(vmat==0){ rough=0.50; spec=0.045;
-    vec4 broad=texture(creaseTex,rpos*vec3(3.1,3.1,2.3)+0.11)*2.0-1.0, mid=texture(creaseTex,rpos*17.0+0.53)*2.0-1.0, pore=texture(creaseTex,rpos*61.0)*2.0-1.0;     // veins and tendons, fine lines, pores
-    bool limb=rpos.z<1.12; vec3 g=pore.xyz*(limb?0.20:0.10)+mid.xyz*(limb?0.10:0.03); if(limb) g+=broad.xyz*0.10*smoothstep(0.0,0.25,rpos.z);
-    N=tilt(N,g,0.55);
-    wet=smoothstep(0.35,0.75,noise(rpos.xz*21.0+rpos.y*17.0))*0.55+0.45*smoothstep(1.64,1.68,rpos.z)*step(rpos.y,0.0)+0.35*smoothstep(1.56,1.50,rpos.z)*step(1.2,rpos.z); wet=clamp(wet*(limb?0.6:1.0),0.0,1.0);     // sweat: forehead, neck and chest most
-    rough=mix(0.52,0.30,wet)+0.06*mid.w; float ax=abs(rpos.x); bool face=rpos.z>1.52&&rpos.y<0.02;
-    alb=skinCol*mix(vec3(1.0),vec3(1.06,0.93,0.90),clamp(broad.w*0.6+0.4,0.0,1.0))*(1.0+0.05*mid.w+0.05*pore.w)*(0.94+0.10*noise(rpos.xz*45.0+rpos.y*31.0)+0.05*noise(rpos.xz*230.0+rpos.y*170.0));
-    float red=0.0;                                                                        // blood shows at cheeks, nose, ears, knuckles, heels and toes
-    if(face){ red=0.55*exp(-pow(length(vec2(ax-0.040,rpos.z-1.612))/0.022,2.0))+0.5*exp(-pow(length(vec2(ax,rpos.z-1.617))/0.013,2.0)); }
-    red+=0.5*smoothstep(0.072,0.082,ax)*step(1.58,rpos.z)*step(rpos.z,1.70)+0.35*step(rpos.z,0.03)+0.30*step(0.52,ax)*smoothstep(0.98,0.90,rpos.z);
-    alb*=mix(vec3(1.0),vec3(1.08,0.80,0.74),clamp(red,0.0,1.0));
-    if(rpos.z<1.4&&rpos.y<0.0){ float t=length(vec2(ax-0.108,rpos.z-1.300)*vec2(1.0,1.15)); alb=mix(alb,skinCol*vec3(0.62,0.40,0.36),0.75*smoothstep(0.0135,0.0105,t+0.002*mid.w)); }           // chest
-    float hc=hairline(rpos.xy), root=noise(vec2(rpos.x*1500.0,rpos.y*320.0+rpos.z*320.0));                            // the scalp darkens through short separate hairs, not along a line
-    if(hairy>0){ float in1=smoothstep(-0.013,0.012,rpos.z-hc); alb=mix(alb,hairCol*0.9,clamp(in1*in1*0.65+smoothstep(1.0-in1,1.35-in1,root)*in1*0.7,0.0,0.97)*step(ax,0.080+0.02*step(1.685,rpos.z))); rough=mix(rough,0.9,in1); spec*=1.0-in1; wet*=1.0-in1; }
-    if(face){
-      vec2 q=vec2(ax,rpos.z);
-      float bx=clamp((ax-0.013)/0.038,0.0,1.0), by=BROWZ+0.0075*sin(bx*2.3)-0.004*bx*bx, bw=mix(0.0050,0.0018,bx*bx);                // eyebrows
-      float hs=noise(vec2(ax*1100.0-(rpos.z-by)*700.0,rpos.z*160.0)); float br=smoothstep(bw+0.0022,bw-0.0022,abs(rpos.z-by))*(0.35+0.85*hs)*smoothstep(0.010,0.014,ax)*smoothstep(0.053,0.047,ax);
-      alb=mix(alb,hairCol*1.4,clamp(br,0.0,1.0)*0.85);
-      float lash=smoothstep(0.0022,0.0,abs(length((q-vec2(0.0306,1.6470))*vec2(1.0,2.3))-0.0150))*step(1.6470,rpos.z); alb*=1.0-0.35*lash;
-      float lip=smoothstep(1.0,0.72,length((q-vec2(0.0,LIPZ))/vec2(0.0255,0.0088))); alb=mix(alb,skinCol*vec3(0.80,0.50,0.47),lip*0.75); alb*=1.0-0.45*lip*smoothstep(0.0012,0.0,abs(rpos.z-LIPZ));
-      float jaw=smoothstep(1.606,1.590,rpos.z+0.0)*smoothstep(1.520,1.545,rpos.z); jaw=max(jaw*(1.0-lip),0.8*smoothstep(1.616,1.604,rpos.z)*smoothstep(1.590,1.600,rpos.z)*smoothstep(0.034,0.018,ax)); jaw=max(jaw,smoothstep(0.050,0.062,ax)*smoothstep(1.655,1.63,rpos.z)*smoothstep(0.02,0.0,rpos.y+0.02)*step(1.54,rpos.z));
-      jaw*=smoothstep(-0.015,-0.05,rpos.y); alb=mix(alb,hairCol*2.0,jaw*(1.0-lip)*beard*(0.45+0.75*noise(rpos.xz*900.0+rpos.y*700.0))); } }
-  else if(vmat==4){ float d=length(vec2(abs(rpos.x)-0.0306,rpos.z-1.6478)); alb=mix(vec3(0.012,0.008,0.006),vec3(0.085,0.045,0.022),smoothstep(0.0020,0.0032,d)); alb=mix(alb,vec3(0.40,0.36,0.33),smoothstep(0.0060,0.0072,d)); alb*=mix(1.0,0.35,smoothstep(1.6485,1.6525,rpos.z)); rough=0.12; spec=0.09; }
+  if(vmat==0||vmat==4){ alb=skinCol; rough=0.44; spec=0.05; }                              // skin: smooth and of one colour, like a figure for drawing
   else if(vmat==1){ h=weave(uv); alb=giCol*mix(0.97,0.86+0.18*h,fine); sheen=0.3; amt=0.55;
     float e=vex.x; groove=max(line(e,0.0045,0.0010),line(e,0.0215,0.0010));              // two rows of stitching along every hem and cuff
     alb*=1.0+0.05*(1.0-smoothstep(0.024,0.027,e)); groove=max(groove,line(e,0.0262,0.0008)*0.5);
@@ -177,6 +163,7 @@ void main(){
     vec3 r1=cross(dy,N),r2=cross(N,dx); float det=dot(dx,r1);
     vec3 g=sign(det)*(hx*r1+hy*r2); N=normalize(abs(det)*N-g*0.0011*amt*fine);
   }
+  if(mono>0){ alb=skinCol; rough=0.5; sheen=0.0; }
   float near=touch(wpos), sh=shadow(wpos,normalize(wnor))*mix(0.30,1.0,near);
   int o0 = who==0?18:0; float ao=capAO(wpos,N,o0,o0+18)*near;             // shading from the other person's body
   ao*=mix(0.62,1.0,smoothstep(0.0,0.30,wpos.z+0.14*(N.z+0.6)));
@@ -189,38 +176,13 @@ void main(){
   float w3=max(dot(N,RIM2),0.0); col+=alb*vec3(0.95,0.97,1.0)*w3*w3*0.75*ao;
   vec3 amb=mix(vec3(0.085,0.080,0.075),vec3(0.27,0.30,0.35),N.z*0.5+0.5); amb+=vec3(0.075,0.060,0.030)*max(-N.z,0.0)*smoothstep(0.7,0.0,wpos.z); col+=alb*amb*ao;     // the last part comes back up from the mat
   col+=(sheen*alb+0.02)*F*vec3(0.75,0.82,0.95)*ao*0.9;
-  if(vmat==0){ float wrap=max((dot(N,L)+0.35)/1.35,0.0); col+=alb*key*vec3(0.95,0.32,0.18)*(wrap-nl)*mix(0.35,1.0,sh)*0.45*ao;       // light bleeding through skin
-    vec3 R=reflect(-V,N); float Fr=0.035+0.55*F, tight=mix(10.0,46.0,wet);                                                          // the lamps of the hall mirrored in damp skin
-    col+=Fr*ao*(1.0+wet)*spec/0.045*(vec3(0.55,0.68,0.90)*1.9*pow(max(dot(R,RIM1),0.0),tight)+vec3(1.0)*2.6*pow(max(dot(R,RIM2),0.0),tight)+vec3(0.9)*0.55*smoothstep(0.25,0.95,R.z)); }
+  if(vmat==0||vmat==4){ vec3 R=reflect(-V,N); float Fr=0.035+0.55*F;                                                           // the lamps of the hall on the smooth figure
+    col+=Fr*ao*spec/0.045*(vec3(0.55,0.68,0.90)*1.9*pow(max(dot(R,RIM1),0.0),10.0)+vec3(1.0)*2.6*pow(max(dot(R,RIM2),0.0),10.0)+vec3(0.9)*0.55*smoothstep(0.25,0.95,R.z)); }
+  col+=vec3(0.50,0.66,1.0)*rimAmt*pow(1.0-nv,3.0)*(0.35+0.65*ao)*(0.34+dot(alb,vec3(0.4)));                    // a line of light along the outline, so a dark figure stands out from a dark room
   for(int i=0;i<4;i++) if(glow[i].w>0.0){ float g=exp(-pow(length(wpos-glow[i].xyz)/(vmat==0?0.085:0.12),2.0))*smoothstep(0.24,0.13,length(rpos-glowAt[i].xyz));     // only the part that is meant, not what happens to be near it
     if(vmat!=0&&glowAt[i].w<0.5) g=0.0; float lit=dot(col,vec3(0.3,0.6,0.1)); vec3 tint=vmat==0?(col*0.55+lit*0.55+0.05)*glowCol*1.75:(lit*0.85+0.06)*vec3(1.55,0.52,0.13);       // clear orange on cloth, or it reads as bare skin
     col=mix(col,tint,g*glow[i].w*0.8); }
   frag=vec4(tone(col),1.0);
-}`;
-
-const HAIR_V = HEAD + `
-uniform mat4 viewProj; uniform mat4 bone; uniform vec4 from; uniform vec2 thick;   // from: the camera (w 1) or the direction of the light (w 0); thick: strand width, size of a pixel at one metre
-layout(location=0) in vec3 pos; layout(location=1) in vec4 tan; layout(location=2) in vec4 par;   // par: place along the strand, strand number, how far out in the hair
-out vec3 wpos; out vec3 wnor; out vec3 wtan; out vec4 st;
-void main(){ vec4 w=bone*vec4(pos,1.0); wtan=mat3(bone)*tan.xyz; wnor=mat3(bone)*normalize(pos-vec3(${MID}));
-  vec3 d=from.w>0.5?from.xyz-w.xyz:from.xyz; float real=thick.x*mix(1.0,0.35,smoothstep(0.55,1.0,par.x)), wide=max(real,from.w>0.5?length(d)*thick.y*0.9:real);
-  w.xyz+=normalize(cross(wtan,d)+1e-6)*tan.w*wide*0.5; wpos=w.xyz; st=vec4(par.xyz,real/wide); gl_Position=viewProj*w; }`;
-const HAIR_DF = HEAD + `out vec4 c; void main(){ c=vec4(1.0); }`;
-const HAIR_F = HEAD + `
-in vec3 wpos; in vec3 wnor; in vec3 wtan; in vec4 st; uniform vec3 hairCol; uniform int who; uniform int soft; out vec4 frag;
-` + LIGHT + `
-void main(){
-  float a=mix(1.0,clamp(st.w*1.6+0.25,0.0,1.0),smoothstep(0.55,1.0,st.z))*(1.0-0.5*smoothstep(0.8,1.0,st.x)), id=st.y, s=id;      // seen from afar the inner hair stays solid and only the outermost strands thin out
-  vec3 V=normalize(eye-wpos), N=normalize(wnor); if(dot(N,V)<0.0) N=normalize(N-1.6*dot(N,V)*V);
-  vec3 T=normalize(wtan), L=normalize(keyDir), H=normalize(L+V);
-  float sh=mix(0.25,1.0,shadow(wpos+N*0.006,N)); int o0=who==0?18:0; float ao=capAO(wpos,N,o0,o0+18)*mix(0.10,1.0,smoothstep(0.05,0.95,st.z)); ao*=mix(0.62,1.0,smoothstep(0.0,0.30,wpos.z));
-  vec3 alb=hairCol*(0.5+1.0*s);
-  float tl=dot(T,L), dif=max(dot(N,L)*0.75+0.25,0.0)*mix(1.0,sqrt(max(1.0-tl*tl,0.0)),0.6), jit=(fract(id*37.0)-0.5)*0.20;
-  float t1=dot(T,H)-0.06+jit, t2=dot(T,H)+0.13+jit, s1=pow(max(1.0-t1*t1,0.0),110.0), s2=pow(max(1.0-t2*t2,0.0),22.0), face=smoothstep(-0.15,0.55,dot(N,L));
-  vec3 key=KEY, gloss=vec3(0.030)*s1+(hairCol*1.7+0.004)*s2;                       // a white shine on the surface and a coloured one from inside the hair
-  vec3 col=(alb*dif*0.80+gloss*(0.35+0.9*s)*face)*key*sh*mix(0.35,1.0,ao);
-  vec3 L3=normalize(vec3(-0.4,0.8,0.55)), H3=normalize(L3+V); float t3=dot(T,H3)+jit; col+=vec3(0.55,0.65,0.8)*(0.010+hairCol*0.8)*pow(max(1.0-t3*t3,0.0),26.0)*max(dot(N,L3)+0.1,0.0)*ao*1.3;
-  col+=alb*mix(vec3(0.16,0.16,0.18),vec3(0.50,0.53,0.58),N.z*0.5+0.5)*ao; frag=vec4(tone(col),soft==1?a:1.0);
 }`;
 
 // The patches sewn on the gi, drawn once into a texture: red is thread, green is the patch cloth, blue is the accent colour.
@@ -263,7 +225,7 @@ uniform mat4 viewProj; layout(location=0) in vec3 pos; out vec3 wpos;
 void main(){ wpos=pos; gl_Position=viewProj*vec4(pos,1.0); }`;
 
 const MAT_F = HEAD + `
-in vec3 wpos; out vec4 frag; uniform vec3 bg; uniform vec3 matCol; uniform vec3 matCol2; uniform vec3 matCol3; uniform vec2 mid;
+in vec3 wpos; out vec4 frag; uniform vec3 bg; uniform vec3 matCol; uniform vec3 matCol2; uniform vec3 matCol3; uniform vec2 mid; uniform int studio;
 ` + LIGHT + `
 // A competition mat laid as IBJJF lays its smallest match area: 64 m2 of 2 m x 1 m segments, a 6 m x 6 m combat area (18 segments)
 // and 1 m of safety area around it in another colour (14 segments). Beyond the mat is the hall floor.
@@ -277,12 +239,13 @@ void main(){
   float fine=1.0-smoothstep(0.25,0.9,fwidth(p.x)*330.0);                           // the pressed straw pattern of a vinyl tatami, only where it can be seen
   vec2 c=floor(p*330.0); float grain=fract(sin(dot(c,vec2(12.9,78.2)))*43758.5); alb*=1.0+(0.06*grain-0.03+0.035*(mod(c.x+c.y,2.0)-0.5))*fine;
   alb=mix(alb,matCol3,hall);
+  if(studio>0){ alb=matCol3; hall=0.0; }                                              // the dark studio: one smooth floor
   float near=touch(wpos), ao=capAO(wpos,N,0,36)*near, sh=shadow(wpos,N)*mix(0.30,1.0,near); vec3 V=normalize(eye-wpos);
   float d=length(p-mid), pool=mix(0.16,1.0,exp(-pow(d/2.9,2.2)));               // the lamps are aimed at the middle of the mat
   vec3 L=normalize(keyDir); vec3 col=alb*(KEY*0.92*L.z*sh*0.8+vec3(0.36,0.40,0.47)*ao)*pool;
   vec3 R=reflect(-V,N); float Fr=0.03+0.34*pow(1.0-max(V.z,0.0),4.0); col+=Fr*ao*(1.0-0.9*hall)*(vec3(0.5,0.62,0.85)*pow(max(dot(R,RIM1),0.0),18.0)+vec3(0.9)*pow(max(dot(R,RIM2),0.0),18.0))*0.8;
   vec3 Hh=normalize(L+V); float F=pow(1.0-max(V.z,0.0),5.0); col+=(F*0.10*(1.0-0.8*hall)+pow(max(Hh.z,0.0),60.0)*0.05*sh*(1.0-hall))*ao;   // vinyl has a soft shine
-  col=tone(col); col=mix(col,bg,smoothstep(4.6,10.5,length(p)));
+  col=tone(col); col=mix(col,bg,studio>0?smoothstep(1.6,6.5,d):smoothstep(4.6,10.5,length(p)));     // in the studio the light falls on the people only
   frag=vec4(col,1.0);
 }`;
 
@@ -319,10 +282,10 @@ void main(){ ivec2 i=ivec2(gl_FragCoord.xy), hi=textureSize(rawTex,0)-1; float z
   for(int y=-2;y<2;y++) for(int x=-2;x<2;x++){ vec3 t=texelFetch(rawTex,clamp(i+ivec2(x,y),ivec2(0),hi),0).rgb; float d=((t.g+t.b/255.0)*12.0-z)/(0.02+0.01*z), w=exp(-d*d)+1e-4; s+=t.r*w; n+=w; }
   c=pack(pow(s/n,2.3),z); }`;
 
-const HAIR_COL = [[.0165, .0088, .0052], [.0085, .0075, .0075]], BEARD = [.55, .12];   // used when a look names no hair of its own
-
 export const BG = [0.035, 0.038, 0.045];
 const MAT = [[.33, .20, .016], [.022, .07, .25], [.022, .026, .032]];   // combat area, safety area, hall floor
+const STUDIO = [[.007, .008, .010], [.013, .0145, .018]];                // the dark studio that can be chosen instead of the mat: what is behind the people, and its floor
+const NONE = new Float32Array(32);
 
 // ---- small matrix helpers (column-major 4x4) ----
 export function mul(a, b, o = new Float32Array(16)) {
@@ -363,7 +326,7 @@ export class Stage {
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('이 기기에서는 3D 화면(WebGL2)을 켤 수 없어요');
     this.gl = gl; this.canvas = canvas; this.fig = fig; this.nb = fig.names.length;
-    this.skin = program(gl, skinV(false), SKIN_F); this.depth = program(gl, skinV(true), DEPTH_F); this.mat = program(gl, MAT_V, MAT_F); this.flat = program(gl, MAT_V, DEPTH_F); this.hair = program(gl, HAIR_V, HAIR_F); this.hairDepth = program(gl, HAIR_V, HAIR_DF);
+    this.skin = program(gl, skinV(false), SKIN_F); this.depth = program(gl, skinV(true), DEPTH_F); this.mat = program(gl, MAT_V, MAT_F); this.flat = program(gl, MAT_V, DEPTH_F);
     this.hall = program(gl, HALL_V, HALL_F); this.near = program(gl, FULL_V, NEAR_F); this.smooth = program(gl, FULL_V, SMOOTH_F);
     const nv = fig.nv, nt = fig.nt; let o = 0;
     const part = (bytes) => { const v = new Uint8Array(buf, o, bytes); o += bytes + (-bytes & 3); return v; };
@@ -377,25 +340,18 @@ export class Stage {
     this.body = { gi: this.figure({ nv, nt, P, N: Nq, ji, jw, mt, T, zone: folds.zone }) };
     this.floor = gl.createVertexArray(); gl.bindVertexArray(this.floor);
     attr(0, new Float32Array([-14, -14, 0, 14, -14, 0, 14, 14, 0, -14, -14, 0, 14, 14, 0, -14, 14, 0]), 3, gl.FLOAT, false, 12);
-    this.locks = {};
-    for (const s of Object.keys(STYLES)) {
-      const hd = fig.names.indexOf('head'), h = growHair(P, T, i => mt[i * 4] === 0 && ji[i * 4] === hd && P[i * 3 + 2] > 1.56, s), vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-      attr(0, h.buf, 3, gl.FLOAT, false, 20);
-      for (const [i, at] of [[1, 12], [2, 16]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.BYTE, true, 20, at); }
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, h.idx, gl.STATIC_DRAW); this.locks[s] = { vao, strands: STYLES[s].tufts * STYLES[s].per, per: STYLES[s].seg * 6, width: h.width };
-    }
     gl.bindVertexArray(null);
-    this.look = [{ skin: [.47, .275, .185], gi: [.56, .555, .53], belt: [.03, .085, .30], bar: [.01, .01, .012], grau: 2 },
-                 { skin: [.40, .225, .145], gi: [.018, .036, .095], belt: [.11, .035, .20], bar: [.01, .01, .012], grau: 1 }];
+    this.look = [{ skin: [.56, .53, .48], gi: [.56, .555, .53], belt: [.03, .085, .30], bar: [.01, .01, .012], grau: 2 },
+                 { skin: [.050, .054, .064], gi: [.018, .036, .095], belt: [.11, .035, .20], bar: [.01, .01, .012], grau: 1 }];
     this.keyDir = (() => { const k = [.42, -.55, 1.05], l = Math.hypot(...k); return k.map(x => x / l); })();
     this.capA = new Float32Array(36 * 4); this.capB = new Float32Array(36 * 4);
     this.ptex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.ptex);
     let pa; try { pa = patchAtlas(); } catch (e) { pa = document.createElement('canvas'); pa.width = pa.height = 4; pa.getContext('2d').fillRect(0, 0, 4, 4); }   // without patches rather than without a picture
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pa); gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this.soft = gl.getParameter(gl.SAMPLES) > 1;                                 // with several samples per pixel strands can end softly
     const [cn, ct] = creaseTile(); this.ctex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.ctex); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, cn, cn, cn, 0, gl.RGBA, gl.UNSIGNED_BYTE, ct); gl.generateMipmap(gl.TEXTURE_3D);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    this.studio = false;                                                         // true: a dark studio with a line of light along the figures, instead of the mat in the hall
     this.quality(2);
   }
   // Puts one figure on the graphics card. P, N, T: places, normals, triangles; ji, jw: bones and weights; mt: four bytes for the shader; zone: folds it takes part in
@@ -453,12 +409,6 @@ export class Stage {
     });
     return w;
   }
-  // part: share of the strands to draw; the rest is made up for by wider ones
-  drawHair(pr, M, p, from, pixel, part) {
-    const s = this.look[p].hair ?? ['curly', 'short'][p], k = this.locks[s], gl = this.gl; if (!k) return;
-    gl.uniformMatrix4fv(pr.u.bone, false, M, (p * this.nb + this.fig.names.indexOf('head')) * 16, 16); gl.uniform4fv(pr.u.from, from); gl.uniform2f(pr.u.thick, k.width / Math.sqrt(part), pixel);
-    gl.bindVertexArray(k.vao); gl.drawElements(gl.TRIANGLES, Math.floor(k.strands * part) * k.per, gl.UNSIGNED_INT, 0);
-  }
   // level 2: full shadow detail, 1: lighter (phones that drop frames), 0: lightest
   quality(level) {
     const gl = this.gl; this.level = level; this.taps = [5, 8, 12][level]; const size = [1024, 1536, 2048][level];
@@ -472,7 +422,7 @@ export class Stage {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   // Fills ntex[1] with the darkness where things touch, at half the size of the picture.
-  contact(M, viewProj, cam, w, h, people, foldTex) {
+  contact(M, viewProj, cam, w, h, people, foldTex, egg) {
     const gl = this.gl, W = Math.max(2, w >> 1), H = Math.max(2, h >> 1), nb = this.nb;
     if (!this.nsize || this.nsize[0] !== W || this.nsize[1] !== H) {
       this.nsize = [W, H]; if (this.ntex) { this.ntex.forEach(t => gl.deleteTexture(t)); gl.deleteTexture(this.dtex); this.nfbo.forEach(b => gl.deleteFramebuffer(b)); }
@@ -480,7 +430,7 @@ export class Stage {
       const fbo = (at, t) => { const b = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, b); gl.framebufferTexture2D(gl.FRAMEBUFFER, at, gl.TEXTURE_2D, t, 0); if (at === gl.DEPTH_ATTACHMENT) { gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); } return b; };
       gl.activeTexture(gl.TEXTURE5); this.dtex = tex(gl.DEPTH_COMPONENT24); this.ntex = [tex(gl.RGBA8), tex(gl.RGBA8)]; this.nfbo = [fbo(gl.DEPTH_ATTACHMENT, this.dtex), fbo(gl.COLOR_ATTACHMENT0, this.ntex[0]), fbo(gl.COLOR_ATTACHMENT0, this.ntex[1])];
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.nfbo[0]); gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.viewProj, false, viewProj); foldTex(this.depth);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.nfbo[0]); gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.viewProj, false, viewProj); foldTex(this.depth); egg(this.depth);
     for (let p = 0; p < people; p++) { gl.uniformMatrix4fv(this.depth.u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(this.depth.u.fold, this.fw[p]); gl.uniform1fv(this.depth.u.flex, this.flex[p]); this.cloth(this.depth, p); this.person(p); }
     gl.useProgram(this.flat.p); gl.uniformMatrix4fv(this.flat.u.viewProj, false, viewProj); gl.bindVertexArray(this.floor); gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.disable(gl.DEPTH_TEST); gl.activeTexture(gl.TEXTURE5);
@@ -489,10 +439,29 @@ export class Stage {
       gl.drawArrays(gl.TRIANGLES, 0, 6); });
     gl.enable(gl.DEPTH_TEST);
   }
+  // A small picture of the people alone at one moment, each in one colour (tones: two linear colours), on nothing. Returns its pixels, top row first.
+  shot(M, cam, w, h, tones, mirror, people) {
+    const gl = this.gl; let b = this.shots;
+    if (!b || b.w !== w || b.h !== h) {
+      if (b) { b.rb.forEach(r => gl.deleteRenderbuffer(r)); gl.deleteTexture(b.tex); gl.deleteFramebuffer(b.ms); gl.deleteFramebuffer(b.flat); }
+      const n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), rb = [gl.RGBA8, gl.DEPTH_COMPONENT24].map(f => { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, f, w, h); return r; });
+      const ms = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, ms); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb[0]); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb[1]);
+      gl.activeTexture(gl.TEXTURE7); const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h); gl.activeTexture(gl.TEXTURE0);
+      const flat = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, flat); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      b = this.shots = { w, h, rb, ms, tex, flat, px: new Uint8Array(w * h * 4) };
+    }
+    this.render(M, cam, NONE, mirror, people, NONE, { fbo: b.ms, w, h, look: this.look.map((l, p) => ({ ...l, skin: tones[p] })) });
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, b.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, b.flat); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.flat); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b.px); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const out = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) out.set(b.px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+    return out;
+  }
   // M: Float32Array(2·nb·16) skin matrices. cam: {eye, at, tanH, tanV, shiftY}. glow: Float32Array(2·4·4), glowAt: the same points in the rest pose. mirror flips left and right.
   // people: 1 draws only the first person (drills done alone)
-  render(M, cam, glow, mirror, people = 2, glowAt = null) {
-    const gl = this.gl, nb = this.nb, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+  // shot: {fbo, w, h, look} draws only the people, each in the one colour its look gives as skin, into that buffer (the small step pictures)
+  render(M, cam, glow, mirror, people = 2, glowAt = null, shot = null) {
+    const gl = this.gl, nb = this.nb, w = shot ? shot.w : gl.drawingBufferWidth, h = shot ? shot.h : gl.drawingBufferHeight, looks = shot ? shot.look : this.look, studio = !shot && this.studio, bg = studio ? STUDIO[0] : BG;
+    const egg = (pr) => gl.uniform1f(pr.u.headJ, this.fig.names.indexOf('head'));
     for (let p = 0; p < 2; p++) this.fig.caps.forEach((c, i) => {
       const m = (p * nb + c[0]) * 16, o = (p * 18 + i) * 4;
       for (let r = 0; r < 3; r++) {
@@ -512,36 +481,35 @@ export class Stage {
     this.tugU = [0, 1].map(p => tugUniforms(this.fig, M, p, people > 1 ? this.tugs || [] : [], this.tugT));
     for (let p = 0; p < people; p++) { this.foldWeights(M, p); bend(this.joints, M, p, nb, this.flex[p]); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sfbo); gl.viewport(0, 0, this.sres, this.sres); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.viewProj, false, lightVP); foldTex(this.depth);
+    gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.viewProj, false, lightVP); foldTex(this.depth); egg(this.depth);
     for (let p = 0; p < people; p++) { gl.uniformMatrix4fv(this.depth.u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(this.depth.u.fold, this.fw[p]); gl.uniform1fv(this.depth.u.flex, this.flex[p]); this.cloth(this.depth, p); this.person(p); }
-    gl.useProgram(this.hairDepth.p); gl.uniformMatrix4fv(this.hairDepth.u.viewProj, false, lightVP); for (let p = 0; p < people; p++) this.drawHair(this.hairDepth, M, p, [k[0], k[1], k[2], 0], 0, .25);
 
     const f = [0, 1, 2].map(r => cam.at[r] - cam.eye[r]), fl = Math.hypot(...f), fwd = f.map(x => x / fl), rl = Math.hypot(fwd[0], fwd[1]) || 1, right = [fwd[1] / rl, -fwd[0] / rl, 0], upw = [right[1] * fwd[2], -right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
-    const touching = this.level > 0; if (touching) this.contact(M, viewProj, cam, w, h, people, foldTex);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clearColor(BG[0], BG[1], BG[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const touching = this.level > 0 && !shot; if (touching) this.contact(M, viewProj, cam, w, h, people, foldTex, egg);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shot ? shot.fbo : null); gl.viewport(0, 0, w, h); gl.clearColor(shot ? 0 : bg[0], shot ? 0 : bg[1], shot ? 0 : bg[2], shot ? 0 : 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.stex);
-    gl.useProgram(this.hall.p); gl.uniform3fv(this.hall.u.fwd, fwd); gl.uniform3fv(this.hall.u.right, right); gl.uniform3fv(this.hall.u.upw, upw); gl.uniform2f(this.hall.u.tans, cam.tanH, cam.tanV); gl.uniform1f(this.hall.u.shift, cam.shiftY || 0); gl.uniform3fv(this.hall.u.bg, BG);
-    gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.floor); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.enable(gl.DEPTH_TEST);
+    if (!shot && !studio) {
+      gl.useProgram(this.hall.p); gl.uniform3fv(this.hall.u.fwd, fwd); gl.uniform3fv(this.hall.u.right, right); gl.uniform3fv(this.hall.u.upw, upw); gl.uniform2f(this.hall.u.tans, cam.tanH, cam.tanV); gl.uniform1f(this.hall.u.shift, cam.shiftY || 0); gl.uniform3fv(this.hall.u.bg, BG);
+      gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.floor); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.enable(gl.DEPTH_TEST);
+    }
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, touching ? this.ntex[1] : this.ptex); gl.activeTexture(gl.TEXTURE0);
     const common = (pr) => {
       gl.useProgram(pr.p); gl.uniform1i(pr.u.nearTex, 5); gl.uniform1i(pr.u.nearOn, touching ? 1 : 0); gl.uniform3fv(pr.u.fwd, fwd); gl.uniformMatrix4fv(pr.u.viewProj, false, viewProj); gl.uniformMatrix4fv(pr.u.lightVP, false, lightVP);
       gl.uniform1i(pr.u.shadowMap, 0); gl.uniform1i(pr.u.taps, this.taps); gl.uniform3fv(pr.u.eye, cam.eye); gl.uniform3fv(pr.u.keyDir, k);
       gl.uniform4fv(pr.u.capA, this.capA); gl.uniform4fv(pr.u.capB, this.capB);
     };
-    common(this.mat); gl.uniform2f(this.mat.u.mid, ctr[0], ctr[1]); gl.uniform3fv(this.mat.u.bg, BG); gl.uniform3fv(this.mat.u.matCol, MAT[0]); gl.uniform3fv(this.mat.u.matCol2, MAT[1]); gl.uniform3fv(this.mat.u.matCol3, MAT[2]);
-    gl.bindVertexArray(this.floor); gl.drawArrays(gl.TRIANGLES, 0, 6);
-    common(this.skin); gl.uniform3f(this.skin.u.glowCol, 1, .33, .12);
+    if (!shot) {
+      common(this.mat); gl.uniform2f(this.mat.u.mid, ctr[0], ctr[1]); gl.uniform3fv(this.mat.u.bg, bg); gl.uniform3fv(this.mat.u.matCol, MAT[0]); gl.uniform3fv(this.mat.u.matCol2, MAT[1]); gl.uniform3fv(this.mat.u.matCol3, studio ? STUDIO[1] : MAT[2]); gl.uniform1i(this.mat.u.studio, studio ? 1 : 0);
+      gl.bindVertexArray(this.floor); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+    common(this.skin); gl.uniform3f(this.skin.u.glowCol, 1, .33, .12); egg(this.skin); gl.uniform1i(this.skin.u.mono, shot ? 1 : 0); gl.uniform1f(this.skin.u.rimAmt, studio ? 1 : 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.ptex); gl.uniform1i(this.skin.u.patchTex, 1); gl.uniform1f(this.skin.u.mir, mirror ? 1 : 0); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, this.ctex); gl.uniform1i(this.skin.u.creaseTex, 4); foldTex(this.skin);
     for (let p = 0; p < people; p++) {
-      const l = this.look[p], u = this.skin.u;
-      gl.uniformMatrix4fv(u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(u.fold, this.fw[p]); gl.uniform1fv(u.flex, this.flex[p]); gl.uniform1i(u.who, p); gl.uniform1i(u.hairy, (l.hair ?? 'curly') === 'none' ? 0 : 1); gl.uniform3fv(u.hairCol, l.hairCol ?? HAIR_COL[p]); gl.uniform1f(u.beard, l.beard ?? BEARD[p]); gl.uniform1i(u.grau, l.grau);
+      const l = looks[p], u = this.skin.u;
+      gl.uniformMatrix4fv(u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(u.fold, this.fw[p]); gl.uniform1fv(u.flex, this.flex[p]); gl.uniform1i(u.who, p); gl.uniform1i(u.grau, l.grau);
       gl.uniform3fv(u.skinCol, l.skin); gl.uniform3fv(u.giCol, l.gi); gl.uniform3fv(u.beltCol, l.belt); gl.uniform3fv(u.barCol, l.bar);
       gl.uniform4fv(u.glow, glow, p * 16, 16); if (glowAt) gl.uniform4fv(u.glowAt, glowAt, p * 16, 16); this.cloth(this.skin, p); this.person(p);
     }
-    common(this.hair); gl.uniform1i(this.hair.u.soft, this.soft ? 1 : 0); if (this.soft) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    for (let p = 0; p < people; p++) { gl.uniform1i(this.hair.u.who, p); gl.uniform3fv(this.hair.u.hairCol, this.look[p].hairCol ?? HAIR_COL[p]); const m = (p * nb + this.fig.names.indexOf('head')) * 16, far = Math.hypot(...[0, 1, 2].map(r => M[m + r] * MID[0] + M[m + 4 + r] * MID[1] + M[m + 8 + r] * MID[2] + M[m + 12 + r] - cam.eye[r])), pixel = 2 * cam.tanV / h;
-      this.drawHair(this.hair, M, p, [...cam.eye, 1], pixel, Math.min([.45, .7, 1][this.level], Math.max(.3, .0012 / (far * pixel)))); /* the smaller the head on the screen, the fewer strands it takes */ }
-    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.bindVertexArray(null);
   }
 }

@@ -1,8 +1,8 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=eeff3abc5c';
-import { INBOX_KEY, sendCorrection } from './inbox.js?v=eeff3abc5c';
-import { Stage } from './stage.js?v=eeff3abc5c';
-import { jamo, fromKeys } from './hangul.js?v=eeff3abc5c';
+import { inflate, Skeleton, Clip } from './clip.js?v=4c47bcac80';
+import { INBOX_KEY, sendCorrection } from './inbox.js?v=4c47bcac80';
+import { Stage } from './stage.js?v=4c47bcac80';
+import { jamo, fromKeys } from './hangul.js?v=4c47bcac80';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -25,7 +25,8 @@ const rad = (d) => d * Math.PI / 180;
 const GI = [['흰색', '#f2f1ec', [.56, .555, .53]], ['파랑', '#2456b8', [.022, .085, .36]], ['네이비', '#1d2d55', [.018, .036, .095]], ['검정', '#17181b', [.012, .012, .014]],
   ['회색', '#80858d', [.20, .21, .23]], ['올리브', '#5a6040', [.085, .10, .042]], ['핑크', '#d98aa0', [.56, .22, .30]]];
 const BELT = [['흰 띠', '#f2f1ec', [.62, .62, .59]], ['파란 띠', '#1f57c3', [.03, .085, .30]], ['보라 띠', '#6a2c9c', [.11, .035, .20]], ['갈색 띠', '#6b3f22', [.115, .045, .018]], ['검은 띠', '#111214', [.010, .010, .012]]];
-const SKIN = [[.47, .275, .185], [.40, .225, .145]];
+const SKIN = [[.56, .53, .48], [.050, .054, .064]];            // nobody has a face or hair; one person is light and one dark, so that it shows at once whose hand is where
+const TONES = [[.80, .78, .73], [.075, .20, .74]], POSE = [176, 160];   // the small picture of each point: its two colours and its size in pixels
 const BELT_RULE = { W: ['모든 띠', '#7ccf9b'], B: ['파란 띠부터', '#7fb0ff'], N: ['갈색 띠부터', '#d6a27c'], X: ['도복 경기 금지', '#ff7d6b'] };
 const ALIAS = { triangle: '삼각조르기 세모조르기', cross_collar: '기본초크 기본 깃 초크 십자조르기', bow_arrow: '백초크 활조르기', lapel_choke_back: '백초크 깃초크', upa_escape: '마운트 탈출 우파 브릿지',
   elbow_escape: '마운트 탈출 새우빼기', armbar: '십자꺾기 팔십자', mount_armbar: '십자꺾기', rnc: '백초크 맨손조르기 알엔씨', side_control: '사이드마운트', scarf_hold: '케사가타메',
@@ -44,6 +45,7 @@ const S = {
   az: -50, el: 26, dist: 3, goal: null, tgt: [0, 0, .5], pan: [0, 0, 0], snap: true, drag: null, wake: 0,
   filter: 'all', query: '', kind: 0, hinted: false,
   wear: 0,                                                      // 0 in the gi, 1 in shorts
+  studio: false, poseQ: [],                                     // a dark studio instead of the mat; the small pictures still to be drawn
   look: { A: { gi: 0, belt: 1, grau: 2 }, B: { gi: 2, belt: 2, grau: 1 } },
   maxDpr: 2,
 };
@@ -55,6 +57,7 @@ function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem('bjj3d') || '{}');
     if (p.wear === 1) S.wear = 1;
+    if (p.studio === true) S.studio = true; S.slid = p.slid === true;
     for (const w of 'AB') for (const [k, n] of [['gi', GI.length], ['belt', BELT.length], ['grau', 5]]) { const v = p.look?.[w]?.[k]; if (Number.isInteger(v) && v >= 0 && v < n) S.look[w][k] = v; }
     if ([.25, .5, 1, 2].includes(p.speed)) S.speed = p.speed;
     S.last = typeof p.last === 'string' ? p.last : null;
@@ -63,7 +66,7 @@ function loadPrefs() {
   } catch { /* storage can be missing; the app works without it */ }
 }
 function savePrefs() {
-  try { localStorage.setItem('bjj3d', JSON.stringify({ look: S.look, wear: S.wear, speed: S.speed, hinted: S.hinted, last: S.cur?.id, memos: store.local.memos, mine: store.local.mine })); } catch { /* same */ }
+  try { localStorage.setItem('bjj3d', JSON.stringify({ look: S.look, wear: S.wear, studio: S.studio, speed: S.speed, hinted: S.hinted, slid: S.slid, last: S.cur?.id, memos: store.local.memos, mine: store.local.mine })); } catch { /* same */ }
 }
 
 // ---------- data ----------
@@ -100,7 +103,7 @@ async function select(id) {
     } else { if (!idle) { veil('불러오는 중'); idle = await loadClip('doubleleg'); } if (token !== S.load) return; }
     veil(null);
   } catch (e) { if (token === S.load) veil('동작 파일을 불러오지 못했어요. 연결을 확인하고 다시 눌러 주세요'); return; }
-  aim(true); renderCoach(); poke();
+  aim(true); renderPoses(); renderCoach(); poke();
 }
 function aim(snap) {
   let [az, elv] = S.steps.length ? [S.steps[S.step].az, S.steps[S.step].el ?? 26] : [-80, 14];
@@ -120,7 +123,7 @@ function setView(v) {
   else { S.spin = false; S.pan = [0, 0, 0]; if (v === 'auto') { S.autocam = true; aim(); } else { S.autocam = false; S.goal = VIEWS[v]; S.view = v; } }
   renderView(); poke();
 }
-function setMirror() { S.mirror = !S.mirror; S.goal = [-S.az, S.el]; S.az = -S.az; S.snap = true; $('b-mirror').setAttribute('aria-pressed', S.mirror); poke(); }
+function setMirror() { S.mirror = !S.mirror; S.goal = [-S.az, S.el]; S.az = -S.az; S.snap = true; $('b-mirror').setAttribute('aria-pressed', S.mirror); drawPoses(); poke(); }
 function poke() { S.wake = performance.now() + 2500; }
 
 // a named body point of one person, in world space (used for the glowing "look here" marks)
@@ -136,6 +139,40 @@ function point(who, name) {
 }
 
 let fitIdx = null;
+const fitPoints = () => fitIdx ||= FIT.map(n => { const j = fig.names.indexOf(n), [r, f] = FITR[n.replace(/_[lr]$/, '')]; return [j, r, [0, 1, 2].map(a => skel.head[j * 3 + a] + (skel.tail[j * 3 + a] - skel.head[j * 3 + a]) * f)]; });
+
+// ---------- the row of small pictures: every point of the clip as a pose, in order ----------
+let Mp = null;
+function renderPoses() {
+  const box = $('poses'); box.textContent = '';
+  S.steps.forEach((st, i) => { const b = el('button', 'pose'), c = el('canvas'); b.type = 'button'; b.dataset.i = i; b.setAttribute('aria-label', `포인트 ${i + 1}: ${st.title}`); c.width = POSE[0]; c.height = POSE[1]; b.append(c, el('b', null, String(i + 1))); box.append(b); });
+  drawPoses();
+}
+function drawPoses() { S.poseQ = S.clip ? S.steps.map((_, i) => i) : []; poke(); }
+// the camera of a small picture: the side its point is shown from, as far away as it takes to hold everybody
+function poseCam(Mx, az, elv, people) {
+  const a = rad(az), e = rad(elv), fw = [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)], rt = [-Math.sin(a), Math.cos(a), 0];
+  const up = [fw[1] * rt[2] - fw[2] * rt[1], fw[2] * rt[0] - fw[0] * rt[2], fw[0] * rt[1] - fw[1] * rt[0]], tanV = Math.tan(rad(8)), tanH = tanV * POSE[0] / POSE[1];
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, zs = 0; const pts = [];
+  for (let w = 0; w < people; w++) for (const [j, br, h] of fitPoints()) {
+    const m = (w * fig.names.length + j) * 16, P = [0, 1, 2].map(r => Mx[m + r] * h[0] + Mx[m + 4 + r] * h[1] + Mx[m + 8 + r] * h[2] + Mx[m + 12 + r]);
+    const x = P[0] * rt[0] + P[1] * rt[1], y = P[0] * up[0] + P[1] * up[1] + P[2] * up[2], z = P[0] * fw[0] + P[1] * fw[1] + P[2] * fw[2];
+    x0 = Math.min(x0, x - br); x1 = Math.max(x1, x + br); y0 = Math.min(y0, y - br); y1 = Math.max(y1, y + br); zs += z; pts.push(x, y, z, br);
+  }
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = zs / (pts.length / 4); let d = 0;
+  for (let i = 0; i < pts.length; i += 4) d = Math.max(d, pts[i + 2] - mz + Math.max((Math.abs(pts[i] - mx) + pts[i + 3]) / (tanH * .95), (Math.abs(pts[i + 1] - my) + pts[i + 3]) / (tanV * .95)));
+  const at = [0, 1, 2].map(r => rt[r] * mx + up[r] * my + fw[r] * mz);
+  return { eye: at.map((v, r) => v + d * fw[r]), at, tanH, tanV, shiftY: 0 };
+}
+function drawPose(i) {
+  const c = $('poses').children[i]?.firstChild, st = S.steps[i]; if (!c || !st || !S.clip) return;
+  Mp ||= new Float32Array(M.length); const [q, p] = S.clip.at(S.ktimes[i]), people = S.solo ? 1 : 2; skel.mats(q, p, Mp);
+  if (S.mirror) for (let m = 0; m < Mp.length; m += 16) { Mp[m + 1] = -Mp[m + 1]; Mp[m + 5] = -Mp[m + 5]; Mp[m + 9] = -Mp[m + 9]; Mp[m + 13] = -Mp[m + 13]; }
+  stage.setTugs(S.motion._tugs?.[S.clipId], S.ktimes[i]);
+  const px = stage.shot(Mp, poseCam(Mp, S.mirror ? -st.az : st.az, st.el ?? 26, people), POSE[0], POSE[1], TONES, S.mirror, people);
+  c.getContext('2d').putImageData(new ImageData(px, POSE[0], POSE[1]), 0, 0);
+}
+
 function advance(dt, now) {
   let q, p;
   if (S.clip) {
@@ -161,7 +198,7 @@ function advance(dt, now) {
   if (S.spin && !S.drag) { S.goal = null; S.az += dt * 14; }
   const a = rad(S.az), e = rad(S.el), fw = [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)], rt = [-Math.sin(a), Math.cos(a), 0];
   const up = [fw[1] * rt[2] - fw[2] * rt[1], fw[2] * rt[0] - fw[0] * rt[2], fw[0] * rt[1] - fw[1] * rt[0]];
-  if (!fitIdx) fitIdx = FIT.map(n => { const j = fig.names.indexOf(n), [r, f] = FITR[n.replace(/_[lr]$/, '')]; return [j, r, [0, 1, 2].map(a => skel.head[j * 3 + a] + (skel.tail[j * 3 + a] - skel.head[j * 3 + a]) * f)]; });
+  fitPoints();
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, zs = 0, n = 0; const pts = [];
   for (let w = 0; w < (S.solo ? 1 : 2); w++) for (const [j, br, h] of fitIdx) {
     const m = (w * fig.names.length + j) * 16, P = [0, 1, 2].map(r => M[m + r] * h[0] + M[m + 4 + r] * h[1] + M[m + 8 + r] * h[2] + M[m + 12 + r]);
@@ -201,10 +238,11 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, .1); last = now;
   if (!stage || document.hidden) return;
   resize();
-  const moving = (S.playing && S.clip) || S.drag || S.spin || now < S.wake || glow[3] > 0 || glow[19] > 0;
+  const moving = (S.playing && S.clip) || S.drag || S.spin || now < S.wake || glow[3] > 0 || glow[19] > 0 || S.poseQ.length;
   if (!moving && shown) return;
   if (!advance(dt, now)) return;
   stage.setTugs(S.clip ? S.motion._tugs?.[S.clipId] : null, S.t); stage.render(M, S.cam, glow, S.mirror, S.solo ? 1 : 2, glowAt); shown = true;
+  if (S.poseQ.length) drawPose(S.poseQ.shift());                  // one small picture a frame, so that opening a technique does not stutter
   // if the device cannot keep up, trade sharpness and shadow detail for smooth motion
   if (dt > .042) slow++; else slow = Math.max(0, slow - 2);
   if (slow > 45 && (S.maxDpr > 1 || stage.level > 0)) { slow = 0; if (S.maxDpr > 1.5) S.maxDpr = 1.5; else if (stage.level > 0) stage.quality(stage.level - 1); else S.maxDpr = 1; }
@@ -269,13 +307,13 @@ function renderCoach() {
 function renderStep() {
   if (!S.clip) return; const s = S.steps[S.step];
   $('c-tag').textContent = `${S.step + 1} / ${S.steps.length}`; $('c-title').textContent = s.title; $('c-text').textContent = s.text;
-  $('b-prev').disabled = S.step === 0; $('b-next').disabled = S.step === S.steps.length - 1;
+  [...$('poses').children].forEach((b, i) => { b.setAttribute('aria-current', i === S.step); b.classList.toggle('past', i < S.step); });
   $('memo-where').textContent = `지금 보는 기술: ${S.cur.ko} · POINT ${String(S.step + 1).padStart(2, '0')}`;
 }
-// there is no play button: a tap on the stage stops and starts the clip, and a small note says so while it is stopped
+// there is no play button and no bar: a tap stops and starts the clip, a finger slid over the caption moves it, and a small note says so while it is stopped
 let tipTimer = 0;
 function tip(text, ms) { const t = $('tip'); clearTimeout(tipTimer); t.hidden = !text; if (text) t.textContent = text; if (text && ms) tipTimer = setTimeout(renderPlay, ms); }
-function renderPlay() { tip(S.clip && !S.playing ? '멈춤 · 화면을 누르면 재생' : ''); }
+function renderPlay() { tip(S.clip && !S.playing ? '멈춤 · 누르면 재생 · 아래를 밀면 앞뒤로' : ''); }
 function renderView() {
   for (const b of $('views').querySelectorAll('button')) { const v = b.dataset.view; b.setAttribute('aria-pressed', v === 'auto' ? S.autocam : v === 'spin' ? S.spin : S.view === v); }
 }
@@ -286,8 +324,9 @@ let nogi = null;
 // the figure in shorts is only fetched when it is chosen; until it is there people stay in the gi
 function applyLook() {
   if (S.wear && !stage.body.nogi) nogi ||= inflate(ver('data/nogi.z.json')).then(b => { stage.addNogi(b); applyLook(); }).catch(() => { nogi = null; S.wear = 0; applyLook(); rewear(); savePrefs(); if (!$('look').hidden) renderLook(); tip('노기 복장을 받지 못했습니다. 연결을 확인하고 다시 골라 주세요.', 4000); });
+  stage.studio = S.studio; for (const b of $('backs').children) b.setAttribute('aria-pressed', (b.dataset.studio === '1') === S.studio);
   ['A', 'B'].forEach((w, i) => { const p = S.look[w]; stage.look[i] = { wear: S.wear ? 'nogi' : 'gi', skin: SKIN[i], gi: GI[p.gi][2], belt: BELT[p.belt][2], bar: p.belt === 4 ? [.42, .012, .012] : [.010, .010, .012], grau: p.grau }; });
-  poke(); shown = false;
+  drawPoses(); shown = false;
 }
 function renderLook() {
   const box = $('look-body'); box.textContent = '';
@@ -437,10 +476,10 @@ function bind() {
   $('q').addEventListener('input', (e) => { S.query = e.target.value; renderList(); $('list').scrollTop = 0; });
   $('rail-open').addEventListener('click', openRail);
   $('rail-close').addEventListener('click', closeRail);
-  $('b-prev').addEventListener('click', () => go(-1)); $('b-next').addEventListener('click', () => go(1));
   $('opt-open').addEventListener('click', () => openSheet($('opt').hidden ? 'opt' : null));
   $('speeds').addEventListener('click', (e) => { const v = Number(e.target.dataset?.speed); if (v) { S.speed = v; savePrefs(); for (const b of $('speeds').children) b.setAttribute('aria-pressed', Number(b.dataset.speed) === v); } });
   $('b-mirror').addEventListener('click', setMirror);
+  $('backs').addEventListener('click', (e) => { const v = e.target.dataset?.studio; if (v) { S.studio = v === '1'; applyLook(); savePrefs(); } });
   $('views').addEventListener('click', (e) => { const v = e.target.dataset?.view; if (v) setView(v); });
   for (const b of document.querySelectorAll('.js-look')) b.addEventListener('click', () => openSheet($('look').hidden ? 'look' : null));
   for (const b of document.querySelectorAll('.js-memo')) b.addEventListener('click', () => openSheet('memo'));
@@ -487,6 +526,28 @@ function bind() {
   cv.addEventListener('wheel', (e) => { e.preventDefault(); zoom(1 + .0016 * clamp(e.deltaY, -120, 120)); poke(); }, { passive: false });
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  // the caption is the handle of the clip: a finger slid sideways over it moves the clip on (to the right) and back, slowly, and leaves it stopped there;
+  // a press on a small picture goes to that point, any other press stops and starts the clip
+  const co = $('coach-3d'); let sl = null;
+  const slide = (e) => {
+    if (!sl || e.pointerId !== sl.id || !S.clip) return;
+    if (!sl.on) { if (Math.abs(e.clientX - sl.x) < 7) return; sl.on = true; sl.x = e.clientX; sl.t = S.t; S.drag = 'time'; S.playing = false; renderPlay(); if (!S.slid) { S.slid = true; savePrefs(); } }
+    S.t = clamp(sl.t + (e.clientX - sl.x) * .008, 0, S.clip.dur); poke();
+  };
+  const slid = (e) => {
+    if (!sl || e.pointerId !== sl.id) return; const was = sl; sl = null;
+    for (const [t, f] of [['pointermove', slide], ['pointerup', slid], ['pointercancel', slid]]) removeEventListener(t, f);
+    if (was.on) S.drag = null;
+    else if (e.type === 'pointerup') { const b = was.el.closest?.('.pose'); if (b) jump(Number(b.dataset.i)); else if (e.timeStamp - was.t0 < 700) toggle(); }      // a picture is a button: however long it is pressed
+    poke();
+  };
+  co.addEventListener('pointerdown', (e) => {
+    if (!S.clip || sl || e.button > 0) return; sl = { id: e.pointerId, x: e.clientX, t0: e.timeStamp, on: false, el: e.target };
+    for (const [t, f] of [['pointermove', slide], ['pointerup', slid], ['pointercancel', slid]]) addEventListener(t, f);
+  });
+  co.addEventListener('click', (e) => { const b = e.detail === 0 && e.target.closest('.pose'); if (b) jump(Number(b.dataset.i)); });      // from the keyboard
+  co.addEventListener('wheel', (e) => { if (!S.clip) return; e.preventDefault(); S.playing = false; S.t = clamp(S.t + clamp(e.deltaY, -120, 120) * .004, 0, S.clip.dur); renderPlay(); poke(); }, { passive: false });
+
   // iOS can still enlarge the whole page on a double tap or a pinch, whatever the viewport tag says. Stop both, and if the page is ever
   // found enlarged, set the viewport again, which brings it back to its real size.
   for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
@@ -530,6 +591,7 @@ async function start(saved) {
   await select(S.byId.has(saved.cur) ? saved.cur : S.byId.has(S.last) ? S.last : 'shrimp');
   $('list').querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
   if (!S.hinted && S.clip) { tip('화면을 누르면 멈춥니다', 5000); S.hinted = true; savePrefs(); }
+  else if (!S.slid && S.clip) { tip('아래 설명을 옆으로 밀면 동작이 앞뒤로 넘어갑니다', 6000); S.slid = true; savePrefs(); }
   requestAnimationFrame(frame); connectStore(); connectDesktop();
   // a new version of the page reloads it; this hands the place and any unsent memo to the reloaded page
   window.claude?.hot?.snapshot?.(() => ({ cur: S.cur?.id, memo: $('memo-text').value }));
