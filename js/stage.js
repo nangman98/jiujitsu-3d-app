@@ -2,8 +2,8 @@
 // The people are figures without a face or hair, one light and one dark, so that the eye stays on the movement and on the hands.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=c0cfc742db';
-import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=c0cfc742db';
+import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=6626340830';
+import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=6626340830';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -40,6 +40,7 @@ void main(){
       vec3 a=normalize(cross(abs(u.z)>0.9?vec3(1.0,0.0,0.0):vec3(0.0,0.0,1.0),u)), b=cross(u,a), q=eggAt(u,k);
       vec3 m=normalize(cross(eggAt(normalize(u+a*0.03),k)-q,eggAt(normalize(u+b*0.03),k)-q)); if(dot(m,u)<0.0) m=-m;
       p=mix(p,q,s); n=mix(n,m,s); } }
+  if(zone>-0.5&&wraps>0) wrap(p,n,int(mat.x+0.5));
   vec4 w = M*vec4(p,1.0);
   vec3 pull=vec3(0.0), slope=vec3(0.0); if(zone>-0.5&&tugs>0) tug(pos,w.xyz,mat3(M),normalize(mat3(M)*n),int(mat.x+0.5),pull,slope); w.xyz+=pull;
 #ifndef DEPTH

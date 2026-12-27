@@ -3,9 +3,30 @@
 // fist and the cloth around it follows, less and less with distance, like a tent pulled up at one spot.
 // { on: 'B', at: [x, y, z], along: [x, y, z], by: 'A.hand_r', t: [start, held, held until, free again], reach: metres, most: metres the cloth moves at most (the band around the neck gives little) }
 
+// { on: 'B', arm: 'r', at: metres from the wrist towards the elbow, t: [start, held, held until, free again] }: a hand closes round the forearm there. The sleeve is
+// far wider than the arm, so it is pressed onto the arm under the hand and gathers in small folds; build/wrist.py does the same to the cloth the fingers close on (keep the two alike).
+
 export const TUGS = 4;
+const FLAT = .042, FADE = .075;
 export const TUG_V = `
-uniform int tugs; uniform vec4 tugAt[${TUGS}]; uniform vec4 tugBy[${TUGS}]; uniform vec4 tugIn[${TUGS}]; uniform vec4 tugAx[${TUGS}]; uniform vec4 tugTo[${TUGS}];   // held point at rest + reach; how far it is pulled + strength; held point in the world; run of the cloth there; run of the cloth in the fist
+uniform int tugs; uniform vec4 tugAt[${TUGS}]; uniform vec4 tugBy[${TUGS}]; uniform vec4 tugIn[${TUGS}]; uniform vec4 tugAx[${TUGS}]; uniform vec4 tugTo[${TUGS}]; uniform int wraps; uniform vec4 wrapAt[${TUGS}]; uniform vec4 wrapAx[${TUGS}]; uniform vec4 wrapIn[${TUGS}];   // held point at rest + reach; how far it is pulled + strength; held point in the world; run of the cloth there; run of the cloth in the fist
+// wrapAt: wrist at rest + metres to the hand, wrapAx: wrist to elbow + strength, wrapIn: middle of the sleeve seen from the arm's line + how much of its width stays
+// Two hands can hold the same arm: the cloth is pressed once, by whichever is nearer, never twice.
+void wrap(inout vec3 p, inout vec3 n, int kind){
+  if(kind!=1&&kind!=3) return;
+  vec3 a=vec3(0.0), q=a, m=a; float z=0.0, keep=1.0, dl=0.0, s=0.0, sum=0.0;   // keep: product of (1-f), dl: slope of its logarithm
+  for(int i=0;i<wraps;i++){
+    vec3 b=wrapAx[i].xyz, o=p-wrapAt[i].xyz; float y=dot(o,b); vec3 r=o-b*y; if(y<-0.03||dot(r,r)>0.0144) continue;
+    float v=clamp((abs(y-wrapAt[i].w)-${FLAT.toFixed(3)})/${FADE.toFixed(3)},0.0,1.0), f=(1.0-v*v*(3.0-2.0*v))*wrapAx[i].w; if(f<=0.0) continue;
+    a=b; q=r; z=y; m=wrapIn[i].xyz; dl+=6.0*v*(1.0-v)/${FADE.toFixed(3)}*sign(y-wrapAt[i].w)*wrapAx[i].w/max(1.0-f,0.01); keep*=1.0-f; s+=wrapIn[i].w*f; sum+=f; }
+  if(sum<=0.0) return;
+  float f=1.0-keep, df=-dl*keep; s/=sum;
+  vec3 e=q-m, u=normalize(e), b=cross(a,u), w=e*s-q; float r=length(e);
+  vec3 ref=normalize(abs(a.z)<0.9?cross(a,vec3(0.0,0.0,1.0)):vec3(1.0,0.0,0.0)); float th=atan(dot(u,cross(a,ref)),dot(u,ref));
+  float amp=0.0010*f+0.012*f*(1.0-f), ph=9.0*th+22.0*z, k=mix(1.0,s,f);
+  p+=w*f+u*amp*sin(ph);
+  float na=dot(n,a), nu=dot(n,u), nb=dot(n,b);
+  n=normalize(u*nu/k+b*(nb/k-nu*amp*9.0*cos(ph)/max(r*k*k,0.01))+a*(na-(dot(w,u)*df+amp*22.0*cos(ph))*nu/k)); }
 // rest: place on the resting body, w: place in the world, R: turn of the skin there, kind: material. n: normal. Gives the shift and the change of the normal.
 void tug(vec3 rest, vec3 w, mat3 R, vec3 n, int kind, inout vec3 pull, inout vec3 slope){
   if(kind==5||kind==2) return;
@@ -26,11 +47,17 @@ function fist(fig, by) {
   const h = at('hand'), m = at('middle_01'), out = s === 'l' ? -1 : 1;
   return { mid: [0, 1, 2].map(r => h[r] + (m[r] - h[r]) * .95 + (r ? 0 : out * .030)), line: unit(at('index_01').map((x, r) => x - at('pinky_01')[r])) };
 }
+// how much of a sleeve's width is left when it is pressed onto the arm z metres from the wrist
+const stay = (z) => (.033 + .11 * Math.max(0, z - .05)) / (.056 + .07 * Math.max(0, z - .05));
 export function tugUniforms(fig, M, p, list, t) {
-  const o = { n: 0, at: new Float32Array(16), by: new Float32Array(16), in: new Float32Array(16), ax: new Float32Array(16), to: new Float32Array(16) };
+  const o = { n: 0, at: new Float32Array(16), by: new Float32Array(16), in: new Float32Array(16), ax: new Float32Array(16), to: new Float32Array(16), wn: 0, wAt: new Float32Array(16), wAx: new Float32Array(16), wIn: new Float32Array(16) };
   for (const g of list) {
     if ('AB'.indexOf(g.on) !== p || o.n === TUGS) continue;
     const k = ease((t - g.t[0]) / (g.t[1] - g.t[0])) * (1 - ease((t - g.t[2]) / (g.t[3] - g.t[2]))); if (k <= 0) continue;
+    if (g.arm) {
+      if (o.wn === TUGS) continue; const at = (n) => { const i = fig.names.indexOf(n + '_' + g.arm) * 3; return [fig.head[i], fig.head[i + 1], fig.head[i + 2]]; }, h = at('hand'), a = unit(at('lowerarm').map((x, r) => x - h[r])), i = o.wn++ * 4;
+      o.wAt.set([...h, g.at], i); o.wAx.set([...a, k], i); o.wIn.set([a[0] < 0 ? -.0038 : .0038, .0053, -.0119, stay(g.at)], i); continue;   // the sleeve hangs a little below the arm's line
+    }
     const c = g.bone ?? 'spine_03', a = (p * fig.names.length + fig.names.indexOf(c)) * 16, b = ('AB'.indexOf(g.by[0]) * fig.names.length + fig.names.indexOf(g.by.slice(2))) * 16, F = fist(fig, g.by);
     const held = col(M, a, g.at, 1), hand = col(M, b, F.mid, 1), ax = unit(col(M, a, g.along, 0)); let to = unit(col(M, b, F.line, 0)); if (to[0] * ax[0] + to[1] * ax[1] + to[2] * ax[2] < 0) to = to.map(x => -x);
     const i = o.n++ * 4; o.at.set([...g.at, g.reach ?? .24], i); const far = Math.min(1, (g.most ?? 9) / (Math.hypot(...hand.map((x, r) => x - held[r])) || 1));
@@ -39,6 +66,7 @@ export function tugUniforms(fig, M, p, list, t) {
   return o;
 }
 export function setTugUniforms(gl, u, o) {
+  gl.uniform1i(u.wraps, o.wn); if (o.wn) { gl.uniform4fv(u.wrapAt, o.wAt); gl.uniform4fv(u.wrapAx, o.wAx); gl.uniform4fv(u.wrapIn, o.wIn); }
   gl.uniform1i(u.tugs, o.n); if (!o.n) return;
   gl.uniform4fv(u.tugAt, o.at); gl.uniform4fv(u.tugBy, o.by); gl.uniform4fv(u.tugIn, o.in); gl.uniform4fv(u.tugAx, o.ax); gl.uniform4fv(u.tugTo, o.to);
 }
