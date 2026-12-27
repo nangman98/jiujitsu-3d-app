@@ -1,8 +1,8 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=e7697ceec5';
-import { INBOX_KEY, sendCorrection } from './inbox.js?v=e7697ceec5';
-import { Stage } from './stage.js?v=e7697ceec5';
-import { jamo, fromKeys } from './hangul.js?v=e7697ceec5';
+import { inflate, Skeleton, Clip } from './clip.js?v=84dfbf919b';
+import { INBOX_KEY, sendCorrection } from './inbox.js?v=84dfbf919b';
+import { Stage } from './stage.js?v=84dfbf919b';
+import { jamo, fromKeys } from './hangul.js?v=84dfbf919b';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -204,7 +204,7 @@ function frame(now) {
   const moving = (S.playing && S.clip) || S.drag || S.spin || now < S.wake || glow[3] > 0 || glow[19] > 0;
   if (!moving && shown) return;
   if (!advance(dt, now)) return;
-  stage.render(M, S.cam, glow, S.mirror, S.solo ? 1 : 2, glowAt); shown = true;
+  stage.setTugs(S.clip ? S.motion._tugs?.[S.clipId] : null, S.t); stage.render(M, S.cam, glow, S.mirror, S.solo ? 1 : 2, glowAt); shown = true;
   // if the device cannot keep up, trade sharpness and shadow detail for smooth motion
   if (dt > .042) slow++; else slow = Math.max(0, slow - 2);
   if (slow > 45 && (S.maxDpr > 1 || stage.level > 0)) { slow = 0; if (S.maxDpr > 1.5) S.maxDpr = 1.5; else if (stage.level > 0) stage.quality(stage.level - 1); else S.maxDpr = 1; }

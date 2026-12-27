@@ -1,8 +1,9 @@
 // The 3D stage: two skinned people in gi on a mat, one key light with a soft shadow, drawn with WebGL2.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { growHair, MID, STYLES } from './hair.js?v=e7697ceec5';
-import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=e7697ceec5';
+import { growHair, MID, STYLES } from './hair.js?v=84dfbf919b';
+import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=84dfbf919b';
+import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=84dfbf919b';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -12,6 +13,7 @@ const skinV = (depthOnly) => HEAD + (depthOnly ? '#define DEPTH\n' : '') + `
 uniform mat4 viewProj; uniform mat4 bones[52];
 uniform sampler2D foldPos; uniform sampler2D foldNor; uniform vec4 fold[30];   // fold shapes of the cloth and how strong each one is in this pose
 layout(location=6) in vec4 fles; layout(location=7) in vec4 flesN; layout(location=8) in float joint; uniform float flex[${COUNT}];   // what bending does to flesh and cloth (flesh.js)
+${TUG_V}
 layout(location=5) in float zone;                                              // -1: no cloth, 0..3: a sleeve or a leg, 4: torso only
 layout(location=0) in vec3 pos; layout(location=1) in vec3 nor; layout(location=2) in vec4 jidx; layout(location=3) in vec4 jwgt; layout(location=4) in vec4 mat;
 #ifndef DEPTH
@@ -29,8 +31,9 @@ void main(){
     } }
   float bent=joint<-0.5?0.0:flex[int(joint+0.5)]; p+=fles.xyz*${REACH}*bent;
   vec4 w = M*vec4(p,1.0);
+  vec3 pull=vec3(0.0), slope=vec3(0.0); if(zone>-0.5&&tugs>0) tug(pos,w.xyz,mat3(M),normalize(mat3(M)*n),int(mat.x+0.5),pull,slope); w.xyz+=pull;
 #ifndef DEPTH
-  wpos = w.xyz; n+=flesN.xyz*bent; squeeze=fles.w*bent; wnor = mat3(M)*n; moved = length(p-pos); rpos = pos; rnor = nor; vmat = int(mat.x+0.5);
+  wpos = w.xyz; n+=flesN.xyz*bent; squeeze=fles.w*bent; wnor = mat3(M)*n; wnor -= slope*length(wnor); moved = length(p-pos); rpos = pos; rnor = nor; vmat = int(mat.x+0.5);
   vex = vec3(mat.y*0.0003, mat.z/255.0, mat.w*0.008);   // metres to the nearest hem, place across the lapel, metres along it
 #endif
   gl_Position = viewProj*vec4(w.xyz,1.0);
@@ -409,6 +412,9 @@ export class Stage {
     const P = new Float32Array(part(nv * 12).buffer), N = new Int16Array(part(nv * 8).buffer), ji = part(nv * 4), jw = part(nv * 8), mt = part(nv * 4), T = new Uint16Array(part(nt * 6).buffer);
     this.body.nogi = this.figure({ nv, nt, P, N, ji, jw, mt, T, zone: new Int8Array(nv).fill(-1) });
   }
+  // Hands that hold cloth in this clip (motion.json _tugs) and the moment shown; the cloth then follows the hand (tug.js).
+  setTugs(list, t) { this.tugs = list || []; this.tugT = t; }
+  cloth(pr, p) { setTugUniforms(this.gl, pr.u, this.tugU[p]); }
   // draws person p with the program in use
   person(p) { const b = this.body[this.look[p].wear] || this.body.gi, gl = this.gl; gl.bindVertexArray(b.vao); gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0); }
   // The folds of the gi. After the figure the file holds, per cloth vertex, 12 fold shapes of its sleeve or leg and 12 of the torso (signed bytes).
@@ -475,7 +481,7 @@ export class Stage {
       gl.activeTexture(gl.TEXTURE5); this.dtex = tex(gl.DEPTH_COMPONENT24); this.ntex = [tex(gl.RGBA8), tex(gl.RGBA8)]; this.nfbo = [fbo(gl.DEPTH_ATTACHMENT, this.dtex), fbo(gl.COLOR_ATTACHMENT0, this.ntex[0]), fbo(gl.COLOR_ATTACHMENT0, this.ntex[1])];
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.nfbo[0]); gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.viewProj, false, viewProj); foldTex(this.depth);
-    for (let p = 0; p < people; p++) { gl.uniformMatrix4fv(this.depth.u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(this.depth.u.fold, this.fw[p]); gl.uniform1fv(this.depth.u.flex, this.flex[p]); this.person(p); }
+    for (let p = 0; p < people; p++) { gl.uniformMatrix4fv(this.depth.u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(this.depth.u.fold, this.fw[p]); gl.uniform1fv(this.depth.u.flex, this.flex[p]); this.cloth(this.depth, p); this.person(p); }
     gl.useProgram(this.flat.p); gl.uniformMatrix4fv(this.flat.u.viewProj, false, viewProj); gl.bindVertexArray(this.floor); gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.disable(gl.DEPTH_TEST); gl.activeTexture(gl.TEXTURE5);
     [this.near, this.smooth].forEach((pr, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, this.nfbo[i + 1]); gl.useProgram(pr.p); gl.uniform1i(pr.u.depthTex, 5); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.dtex);
@@ -503,10 +509,11 @@ export class Stage {
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.frontFace(mirror ? gl.CW : gl.CCW);
 
     const foldTex = (pr) => { this.ftex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE2 + i); gl.bindTexture(gl.TEXTURE_2D, t); }); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(pr.u.foldPos, 2); if (pr.u.foldNor) gl.uniform1i(pr.u.foldNor, 3); };
+    this.tugU = [0, 1].map(p => tugUniforms(this.fig, M, p, people > 1 ? this.tugs || [] : [], this.tugT));
     for (let p = 0; p < people; p++) { this.foldWeights(M, p); bend(this.joints, M, p, nb, this.flex[p]); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sfbo); gl.viewport(0, 0, this.sres, this.sres); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.depth.p); gl.uniformMatrix4fv(this.depth.u.viewProj, false, lightVP); foldTex(this.depth);
-    for (let p = 0; p < people; p++) { gl.uniformMatrix4fv(this.depth.u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(this.depth.u.fold, this.fw[p]); gl.uniform1fv(this.depth.u.flex, this.flex[p]); this.person(p); }
+    for (let p = 0; p < people; p++) { gl.uniformMatrix4fv(this.depth.u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(this.depth.u.fold, this.fw[p]); gl.uniform1fv(this.depth.u.flex, this.flex[p]); this.cloth(this.depth, p); this.person(p); }
     gl.useProgram(this.hairDepth.p); gl.uniformMatrix4fv(this.hairDepth.u.viewProj, false, lightVP); for (let p = 0; p < people; p++) this.drawHair(this.hairDepth, M, p, [k[0], k[1], k[2], 0], 0, .25);
 
     const f = [0, 1, 2].map(r => cam.at[r] - cam.eye[r]), fl = Math.hypot(...f), fwd = f.map(x => x / fl), rl = Math.hypot(fwd[0], fwd[1]) || 1, right = [fwd[1] / rl, -fwd[0] / rl, 0], upw = [right[1] * fwd[2], -right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
@@ -529,7 +536,7 @@ export class Stage {
       const l = this.look[p], u = this.skin.u;
       gl.uniformMatrix4fv(u.bones, false, M, p * nb * 16, nb * 16); gl.uniform4fv(u.fold, this.fw[p]); gl.uniform1fv(u.flex, this.flex[p]); gl.uniform1i(u.who, p); gl.uniform1i(u.hairy, (l.hair ?? 'curly') === 'none' ? 0 : 1); gl.uniform3fv(u.hairCol, l.hairCol ?? HAIR_COL[p]); gl.uniform1f(u.beard, l.beard ?? BEARD[p]); gl.uniform1i(u.grau, l.grau);
       gl.uniform3fv(u.skinCol, l.skin); gl.uniform3fv(u.giCol, l.gi); gl.uniform3fv(u.beltCol, l.belt); gl.uniform3fv(u.barCol, l.bar);
-      gl.uniform4fv(u.glow, glow, p * 16, 16); if (glowAt) gl.uniform4fv(u.glowAt, glowAt, p * 16, 16); this.person(p);
+      gl.uniform4fv(u.glow, glow, p * 16, 16); if (glowAt) gl.uniform4fv(u.glowAt, glowAt, p * 16, 16); this.cloth(this.skin, p); this.person(p);
     }
     common(this.hair); gl.uniform1i(this.hair.u.soft, this.soft ? 1 : 0); if (this.soft) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     for (let p = 0; p < people; p++) { gl.uniform1i(this.hair.u.who, p); gl.uniform3fv(this.hair.u.hairCol, this.look[p].hairCol ?? HAIR_COL[p]); const m = (p * nb + this.fig.names.indexOf('head')) * 16, far = Math.hypot(...[0, 1, 2].map(r => M[m + r] * MID[0] + M[m + 4 + r] * MID[1] + M[m + 8 + r] * MID[2] + M[m + 12 + r] - cam.eye[r])), pixel = 2 * cam.tanV / h;
