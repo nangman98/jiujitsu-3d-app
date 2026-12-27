@@ -1,8 +1,8 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=6626340830';
-import { INBOX_KEY, sendCorrection } from './inbox.js?v=6626340830';
-import { Stage } from './stage.js?v=6626340830';
-import { jamo, fromKeys } from './hangul.js?v=6626340830';
+import { inflate, Skeleton, Clip } from './clip.js?v=2af0db7cef';
+import { INBOX_KEY, sendCorrection } from './inbox.js?v=2af0db7cef';
+import { Stage } from './stage.js?v=2af0db7cef';
+import { jamo, fromKeys } from './hangul.js?v=2af0db7cef';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -43,6 +43,7 @@ const S = {
   cats: [], techs: [], byId: new Map(), motion: {}, cur: null, clip: null, clipId: null, steps: [], ktimes: [], load: 0,
   t: 0, playing: true, speed: .5, mirror: false, autocam: true, spin: false, step: 0,
   az: -50, el: 26, dist: 3, goal: null, tgt: [0, 0, .5], pan: [0, 0, 0], snap: true, drag: null, wake: 0,
+  turn: [0, 0], drift: [0, 0, 0], zoom: 0, track: null,         // how fast the camera is turning, moving and zooming; where everybody is through the clip
   filter: 'all', query: '', kind: 0, hinted: false,
   wear: 0,                                                      // 0 in the gi, 1 in shorts
   studio: false, poseQ: [],                                     // a dark studio instead of the mat; the small pictures still to be drawn
@@ -93,13 +94,13 @@ function mergeMine() {
 // ---------- playback ----------
 async function select(id) {
   const x = S.byId.get(id) || S.byId.get('shrimp'); const token = ++S.load;
-  S.cur = x; S.t = 0; S.step = 0; S.pan = [0, 0, 0]; S.playing = true; S.autocam = true; S.spin = false; S.view = null; S.clip = null; S.steps = []; S.ktimes = []; S.solo = false;
+  S.cur = x; S.t = 0; S.step = 0; S.pan = [0, 0, 0]; S.playing = true; S.autocam = true; S.spin = false; S.view = null; S.clip = null; S.track = null; S.steps = []; S.ktimes = []; S.solo = false;
   const cid = x.has3d ? clipOf(x) : null; S.clipId = cid;
   renderHead(); renderCoach(); markList(); savePrefs(); poke();
   try {
     if (x.has3d) {
       veil('동작을 불러오는 중'); const c = await loadClip(cid); if (token !== S.load) return;
-      S.clip = c; S.steps = S.motion[cid]; S.solo = (S.motion._solo || []).includes(cid); S.ktimes = S.steps.map(s => c.times[Math.min(s.key, c.times.length - 1)]);
+      S.clip = c; S.track = track(c); S.steps = S.motion[cid]; S.solo = (S.motion._solo || []).includes(cid); S.ktimes = S.steps.map(s => c.times[Math.min(s.key, c.times.length - 1)]);
     } else { if (!idle) { veil('불러오는 중'); idle = await loadClip('doubleleg'); } if (token !== S.load) return; }
     veil(null);
   } catch (e) { if (token === S.load) veil('동작 파일을 불러오지 못했어요. 연결을 확인하고 다시 눌러 주세요'); return; }
@@ -139,6 +140,20 @@ function point(who, name) {
 }
 
 let fitIdx = null;
+// Where every fitted part of both people is at each quarter second of a clip. The camera frames the next moments and the last
+// ones together with what is on screen now, so that it does not chase every arm and leg that moves.
+const TRACK = .25, AHEAD = 1.3, BEHIND = .7;
+function track(c) {
+  fitPoints(); const n = Math.ceil(c.dur / TRACK) + 1, np = fitIdx.length, nb = fig.names.length, at = new Float32Array(n * 2 * np * 3), T = new Float32Array(M.length);
+  for (let k = 0; k < n; k++) {
+    const [q, p] = c.at(Math.min(k * TRACK, c.dur)); skel.mats(q, p, T);
+    for (let w = 0; w < 2; w++) fitIdx.forEach(([j, , h], i) => { const m = (w * nb + j) * 16, o = ((k * 2 + w) * np + i) * 3; for (let r = 0; r < 3; r++) at[o + r] = T[m + r] * h[0] + T[m + 4 + r] * h[1] + T[m + 8 + r] * h[2] + T[m + 12 + r]; });
+  }
+  return { n, np, at };
+}
+// A camera value goes to its goal like a weight on a damped spring, so it sets off and arrives gently. (Easing by a share of
+// what is left each frame sets off at full speed, and with a goal that changes all the time the picture never rests.)
+const follow = (x, v, g, w, dt) => { const e = Math.exp(-w * dt), d = x - g, t = (v + w * d) * dt; return [g + (d + t) * e, (v - w * t) * e]; };
 const fitPoints = () => fitIdx ||= FIT.map(n => { const j = fig.names.indexOf(n), [r, f] = FITR[n.replace(/_[lr]$/, '')]; return [j, r, [0, 1, 2].map(a => skel.head[j * 3 + a] + (skel.tail[j * 3 + a] - skel.head[j * 3 + a]) * f)]; });
 
 // ---------- the row of small pictures: every point of the clip as a pose, in order ----------
@@ -192,9 +207,10 @@ function advance(dt, now) {
   // camera: ease toward the angle chosen for this point, and keep both people in frame
   const first = S.snap;
   if (S.goal && S.drag !== 'orbit') {
-    if (first) { S.az = S.goal[0]; S.el = S.goal[1]; }
-    const da = ((S.goal[0] - S.az + 180) % 360 + 360) % 360 - 180, k = 1 - Math.exp(-dt * 1.5); S.az += da * k; S.el += (S.goal[1] - S.el) * k;
-  }
+    if (first) { S.az = S.goal[0]; S.el = S.goal[1]; S.turn = [0, 0]; }
+    const da = ((S.goal[0] - S.az + 180) % 360 + 360) % 360 - 180;
+    [S.az, S.turn[0]] = follow(S.az, S.turn[0], S.az + da, 2.2, dt); [S.el, S.turn[1]] = follow(S.el, S.turn[1], S.goal[1], 2.2, dt);
+  } else S.turn = [0, 0];
   if (S.spin && !S.drag) { S.goal = null; S.az += dt * 14; }
   const a = rad(S.az), e = rad(S.el), fw = [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)], rt = [-Math.sin(a), Math.cos(a), 0];
   const up = [fw[1] * rt[2] - fw[2] * rt[1], fw[2] * rt[0] - fw[0] * rt[2], fw[0] * rt[1] - fw[1] * rt[0]];
@@ -204,6 +220,14 @@ function advance(dt, now) {
     const m = (w * fig.names.length + j) * 16, P = [0, 1, 2].map(r => M[m + r] * h[0] + M[m + 4 + r] * h[1] + M[m + 8 + r] * h[2] + M[m + 12 + r]);
     const x = P[0] * rt[0] + P[1] * rt[1], y = P[0] * up[0] + P[1] * up[1] + P[2] * up[2], z = P[0] * fw[0] + P[1] * fw[1] + P[2] * fw[2];
     x0 = Math.min(x0, x - br); x1 = Math.max(x1, x + br); y0 = Math.min(y0, y - br); y1 = Math.max(y1, y + br); zs += z; n++; pts.push(x, y, z, br);
+  }
+  if (S.clip && S.track) {                                       // the same parts a little earlier and a little later in the clip
+    const T = S.track, k0 = Math.max(0, Math.ceil((S.t - BEHIND) / TRACK)), k1 = Math.min(T.n - 1, Math.floor((S.t + AHEAD) / TRACK)), sy = S.mirror ? -1 : 1;
+    for (let k = k0; k <= k1; k++) for (let w = 0; w < (S.solo ? 1 : 2); w++) for (let i = 0; i < T.np; i++) {
+      const o = ((k * 2 + w) * T.np + i) * 3, X = T.at[o], Y = T.at[o + 1] * sy, Z = T.at[o + 2], br = fitIdx[i][1];
+      const x = X * rt[0] + Y * rt[1], y = X * up[0] + Y * up[1] + Z * up[2], z = X * fw[0] + Y * fw[1] + Z * fw[2];
+      x0 = Math.min(x0, x - br); x1 = Math.max(x1, x + br); y0 = Math.min(y0, y - br); y1 = Math.max(y1, y + br); pts.push(x, y, z, br);
+    }
   }
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = zs / n, tgt = [0, 1, 2].map(r => rt[r] * mx + up[r] * my + fw[r] * mz);
   const cv = stage.canvas, asp = cv.width / Math.max(1, cv.height);
@@ -218,9 +242,9 @@ function advance(dt, now) {
   const side = beside ? clamp($('coach').offsetWidth / Math.max(1, cv.clientWidth), 0, .6) : 0;   // sideways, the people go into the part of the screen that the caption leaves free
   // every part must fit as the camera sees it: what is nearer to the camera looks bigger, so each part asks for its own distance (a leg raised towards the camera used to leave the screen)
   let d = 0; for (let i = 0; i < pts.length; i += 4) d = Math.max(d, pts[i + 2] - mz + Math.max((Math.abs(pts[i] - mx) + pts[i + 3] + .04) / (tanH * .95 * (1 - side)), (Math.abs(pts[i + 1] - my) + pts[i + 3] + .03) / (tanV * fitV)));
-  const k = first ? 1 : 1 - Math.exp(-dt * 2.2);
-  for (let r = 0; r < 3; r++) S.tgt[r] += (tgt[r] - S.tgt[r]) * k;
-  if (S.autocam) S.dist += (Math.min(6, d) - S.dist) * k;
+  if (first) { S.tgt = tgt.slice(); S.drift = [0, 0, 0]; S.zoom = 0; if (S.autocam) S.dist = Math.min(6, d); }
+  for (let r = 0; r < 3; r++) [S.tgt[r], S.drift[r]] = follow(S.tgt[r], S.drift[r], tgt[r], 3.4, dt);
+  if (S.autocam) [S.dist, S.zoom] = follow(S.dist, S.zoom, Math.min(6, d), 3.4, dt); else S.zoom = 0;
   S.snap = false;
   const at = [0, 1, 2].map(r => S.tgt[r] + S.pan[r] - rt[r] * side * S.dist * tanH), eye = [0, 1, 2].map(r => at[r] + S.dist * fw[r]); eye[2] = Math.max(eye[2], .06);
   S.cam = { eye, at, tanH, tanV, shiftY: cover };
@@ -597,4 +621,4 @@ async function start(saved) {
   window.claude?.hot?.snapshot?.(() => ({ cur: S.cur?.id, memo: $('memo-text').value }));
 }
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
-window.bjj = { S, select, jump, toggle, setView, openSheet, store };   // handy when checking the page from the console
+window.bjj = { S, select, jump, toggle, setView, openSheet, store, get M() { return M; } };   // handy when checking the page from the console

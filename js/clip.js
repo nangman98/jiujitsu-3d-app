@@ -63,14 +63,25 @@ export class Clip {
     this.q = q; this.dur = (this.nf - 1) / this.fps; this.w = w;
     this.qo = new Float32Array(w); this.po = new Float32Array(6);
   }
+  // Between two frames the pose follows a curve through the frames around them. A straight line from frame to frame changes
+  // speed abruptly at every frame, twenty times a second, and the eye reads that as a tremble.
   at(t) {
-    const f = Math.min(Math.max(t, 0), this.dur) * this.fps, i = Math.min(Math.floor(f), this.nf - 2), u = f - i, w = this.w, q = this.q, o = this.qo;
+    const f = Math.min(Math.max(t, 0), this.dur) * this.fps, i = Math.min(Math.floor(f), this.nf - 2), u = f - i, w = this.w, q = this.q, o = this.qo, p = this.p;
+    const u2 = u * u, u3 = u2 * u, h1 = 2 * u3 - 3 * u2 + 1, h2 = u3 - 2 * u2 + u, h3 = 3 * u2 - 2 * u3, h4 = u3 - u2;
+    const b = i * w, a = i > 0 ? b - w : b, c = b + w, d = i < this.nf - 2 ? c + w : c;
     for (let k = 0; k < w; k += 4) {
-      const a = i * w + k, b = a + w;
-      const x = q[a] + (q[b] - q[a]) * u, y = q[a + 1] + (q[b + 1] - q[a + 1]) * u, z = q[a + 2] + (q[b + 2] - q[a + 2]) * u, s = q[a + 3] + (q[b + 3] - q[a + 3]) * u;
-      const l = 1 / Math.hypot(x, y, z, s); o[k] = x * l; o[k + 1] = y * l; o[k + 2] = z * l; o[k + 3] = s * l;
+      let l = 0;
+      for (let j = k; j < k + 4; j++) { const v = curve(q[a + j], q[b + j], q[c + j], q[d + j], h1, h2, h3, h4); o[j] = v; l += v * v; }
+      l = 1 / Math.sqrt(l); o[k] *= l; o[k + 1] *= l; o[k + 2] *= l; o[k + 3] *= l;
     }
-    for (let k = 0; k < 6; k++) this.po[k] = this.p[i * 6 + k] + (this.p[(i + 1) * 6 + k] - this.p[i * 6 + k]) * u;
+    const B = i * 6, A = i > 0 ? B - 6 : B, C = B + 6, D = i < this.nf - 2 ? C + 6 : C;
+    for (let k = 0; k < 6; k++) this.po[k] = curve(p[A + k], p[B + k], p[C + k], p[D + k], h1, h2, h3, h4);
     return [o, this.po];
   }
 }
+// A value between the frames p1 and p2 (p0 and p3 are the frames before and after): a cubic that passes through the frames with
+// a slope at each of them that is zero where the value turns round and otherwise the harmonic mean of the steps on either side.
+// The speed no longer jumps at a frame, and the value never leaves the span between the two frames, so nothing swings past
+// where the frames put it (a hand that stops on the mat does not dip into it).
+const slope = (x, y) => x * y <= 0 ? 0 : 2 * x * y / (x + y);
+const curve = (p0, p1, p2, p3, h1, h2, h3, h4) => { const d = p2 - p1; return h1 * p1 + h2 * slope(p1 - p0, d) + h3 * p2 + h4 * slope(d, p3 - p2); };
