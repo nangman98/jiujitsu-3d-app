@@ -6,20 +6,21 @@
 
 // { on: 'B', arm: 'r', at: metres from the wrist towards the elbow, t: [start, held, held until, free again] }: a hand closes round the forearm there. The sleeve is
 // far wider than the arm, so it is pressed onto the arm under the hand and gathers in small folds; build/wrist.py does the same to the cloth the fingers close on (keep the two alike).
+// { on: 'B', leg: 'r', at: metres from the ankle towards the knee, t: ... }: the same for a hand round the ankle. The trouser leg is pressed onto the shin under it; build/ankle.py makes these lines.
 
 export const TUGS = 4;
 const FLAT = .042, FADE = .075;
 export const TUG_V = `
 uniform int tugs; uniform vec4 tugAt[${TUGS}]; uniform vec4 tugBy[${TUGS}]; uniform vec4 tugIn[${TUGS}]; uniform vec4 tugAx[${TUGS}]; uniform vec4 tugTo[${TUGS}]; uniform int wraps; uniform vec4 wrapAt[${TUGS}]; uniform vec4 wrapAx[${TUGS}]; uniform vec4 wrapIn[${TUGS}];   // held point at rest + reach; how far it is pulled + strength; held point in the world; run of the cloth there; run of the cloth in the fist
-// wrapAt: wrist at rest + metres to the hand, wrapAx: wrist to elbow + strength, wrapIn: middle of the sleeve seen from the arm's line + how much of its width stays
+// wrapAt: wrist at rest + metres to the hand, wrapAx: wrist to elbow + strength (below zero: ankle to knee, the trousers), wrapIn: middle of the sleeve seen from the arm's line + how much of its width stays
 // Two hands can hold the same arm: the cloth is pressed once, by whichever is nearer, never twice.
 void wrap(inout vec3 p, inout vec3 n, int kind){
-  if(kind!=1&&kind!=3) return;
+  if(kind<1||kind>3) return;
   vec3 a=vec3(0.0), q=a, m=a; float z=0.0, keep=1.0, dl=0.0, s=0.0, sum=0.0;   // keep: product of (1-f), dl: slope of its logarithm
   for(int i=0;i<wraps;i++){
-    vec3 b=wrapAx[i].xyz, o=p-wrapAt[i].xyz; float y=dot(o,b); vec3 r=o-b*y; if(y<-0.03||dot(r,r)>0.0144) continue;
-    float v=clamp((abs(y-wrapAt[i].w)-${FLAT.toFixed(3)})/${FADE.toFixed(3)},0.0,1.0), f=(1.0-v*v*(3.0-2.0*v))*wrapAx[i].w; if(f<=0.0) continue;
-    a=b; q=r; z=y; m=wrapIn[i].xyz; dl+=6.0*v*(1.0-v)/${FADE.toFixed(3)}*sign(y-wrapAt[i].w)*wrapAx[i].w/max(1.0-f,0.01); keep*=1.0-f; s+=wrapIn[i].w*f; sum+=f; }
+    float on=wrapAx[i].w; if((on<0.0)!=(kind==2)) continue; on=abs(on); vec3 b=wrapAx[i].xyz, o=p-wrapAt[i].xyz; float y=dot(o,b); vec3 r=o-b*y; if(y<-0.03||dot(r,r)>0.0144) continue;
+    float v=clamp((abs(y-wrapAt[i].w)-${FLAT.toFixed(3)})/${FADE.toFixed(3)},0.0,1.0), f=(1.0-v*v*(3.0-2.0*v))*on; if(f<=0.0) continue;
+    a=b; q=r; z=y; m=wrapIn[i].xyz; dl+=6.0*v*(1.0-v)/${FADE.toFixed(3)}*sign(y-wrapAt[i].w)*on/max(1.0-f,0.01); keep*=1.0-f; s+=wrapIn[i].w*f; sum+=f; }
   if(sum<=0.0) return;
   float f=1.0-keep, df=-dl*keep; s/=sum;
   vec3 e=q-m, u=normalize(e), b=cross(a,u), w=e*s-q; float r=length(e);
@@ -51,14 +52,16 @@ function fist(fig, by) {
 }
 // how much of a sleeve's width is left when it is pressed onto the arm z metres from the wrist
 const stay = (z) => (.030 + .08 * Math.max(0, z - .05)) / (.056 + .07 * Math.max(0, z - .05));
+// the same for a trouser leg z metres above the ankle
+const stayLeg = (z) => (.046 + .12 * Math.max(0, z - .06)) / (.0725 + .07 * Math.max(0, z - .06));
 export function tugUniforms(fig, M, p, list, t) {
   const o = { n: 0, at: new Float32Array(16), by: new Float32Array(16), in: new Float32Array(16), ax: new Float32Array(16), to: new Float32Array(16), wn: 0, wAt: new Float32Array(16), wAx: new Float32Array(16), wIn: new Float32Array(16) };
   for (const g of list) {
     if ('AB'.indexOf(g.on) !== p || o.n === TUGS) continue;
     const k = ease((t - g.t[0]) / (g.t[1] - g.t[0])) * (1 - ease((t - g.t[2]) / (g.t[3] - g.t[2]))); if (k <= 0) continue;
-    if (g.arm) {
-      if (o.wn === TUGS) continue; const at = (n) => { const i = fig.names.indexOf(n + '_' + g.arm) * 3; return [fig.head[i], fig.head[i + 1], fig.head[i + 2]]; }, h = at('hand'), a = unit(at('lowerarm').map((x, r) => x - h[r])), i = o.wn++ * 4;
-      o.wAt.set([...h, g.at], i); o.wAx.set([...a, k], i); o.wIn.set([a[0] < 0 ? -.0038 : .0038, .0053, -.0119, stay(g.at)], i); continue;   // the sleeve hangs a little below the arm's line
+    if (g.arm || g.leg) {
+      if (o.wn === TUGS) continue; const at = (n) => { const i = fig.names.indexOf(n + '_' + (g.arm || g.leg)) * 3; return [fig.head[i], fig.head[i + 1], fig.head[i + 2]]; }, h = at(g.leg ? 'foot' : 'hand'), a = unit(at(g.leg ? 'calf' : 'lowerarm').map((x, r) => x - h[r])), i = o.wn++ * 4;
+      o.wAt.set([...h, g.at], i); o.wAx.set([...a, g.leg ? -k : k], i); o.wIn.set(g.leg ? [0, 0, 0, stayLeg(g.at)] : [a[0] < 0 ? -.0038 : .0038, .0053, -.0119, stay(g.at)], i); continue;   // the sleeve hangs a little below the arm's line
     }
     const c = g.bone ?? 'spine_03', a = (p * fig.names.length + fig.names.indexOf(c)) * 16, b = ('AB'.indexOf(g.by[0]) * fig.names.length + fig.names.indexOf(g.by.slice(2))) * 16, F = fist(fig, g.by);
     const held = col(M, a, g.at, 1), hand = col(M, b, F.mid, 1), ax = unit(col(M, a, g.along, 0)); let to = unit(col(M, b, F.line, 0)); if (to[0] * ax[0] + to[1] * ax[1] + to[2] * ax[2] < 0) to = to.map(x => -x);
