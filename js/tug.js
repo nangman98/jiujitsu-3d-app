@@ -8,7 +8,10 @@
 // far wider than the arm, so it is pressed onto the arm under the hand and gathers in small folds; build/wrist.py does the same to the cloth the fingers close on (keep the two alike).
 // { on: 'B', leg: 'r', at: metres from the ankle towards the knee, t: ... }: the same for a hand round the ankle. The trouser leg is pressed onto the shin under it; build/ankle.py makes these lines.
 
-export const TUGS = 4;
+// band: true beside bone: the lapel is led round a leg and drawn as a band of its own (band.js); here the corner of the skirt follows its first part.
+import { bandAt, along } from './band.js?v=550c271c1b';
+
+export const TUGS = 4, LEAD = .24;   // LEAD: how far along the band the corner of the skirt reaches (metres)
 const FLAT = .042, FADE = .075;
 export const TUG_V = `
 uniform int tugs; uniform vec4 tugAt[${TUGS}]; uniform vec4 tugBy[${TUGS}]; uniform vec4 tugIn[${TUGS}]; uniform vec4 tugAx[${TUGS}]; uniform vec4 tugTo[${TUGS}]; uniform int wraps; uniform vec4 wrapAt[${TUGS}]; uniform vec4 wrapAx[${TUGS}]; uniform vec4 wrapIn[${TUGS}];   // held point at rest + reach; how far it is pulled + strength; held point in the world; run of the cloth there; run of the cloth in the fist
@@ -56,6 +59,7 @@ const stay = (z) => (.030 + .08 * Math.max(0, z - .05)) / (.056 + .07 * Math.max
 const stayLeg = (z) => (.046 + .12 * Math.max(0, z - .06)) / (.0725 + .07 * Math.max(0, z - .06));
 export function tugUniforms(fig, M, p, list, t) {
   const o = { n: 0, at: new Float32Array(16), by: new Float32Array(16), in: new Float32Array(16), ax: new Float32Array(16), to: new Float32Array(16), wn: 0, wAt: new Float32Array(16), wAx: new Float32Array(16), wIn: new Float32Array(16) };
+  const lines = [];
   for (const g of list) {
     if ('AB'.indexOf(g.on) !== p || o.n === TUGS) continue;
     const k = ease((t - g.t[0]) / (g.t[1] - g.t[0])) * (1 - ease((t - g.t[2]) / (g.t[3] - g.t[2]))); if (k <= 0) continue;
@@ -65,8 +69,13 @@ export function tugUniforms(fig, M, p, list, t) {
     }
     const c = g.bone ?? 'spine_03', a = (p * fig.names.length + fig.names.indexOf(c)) * 16, b = ('AB'.indexOf(g.by[0]) * fig.names.length + fig.names.indexOf(g.by.slice(2))) * 16, F = fist(fig, g.by);
     const held = col(M, a, g.at, 1), hand = col(M, b, F.mid, 1), ax = unit(col(M, a, g.along, 0)); let to = unit(col(M, b, F.line, 0)); if (to[0] * ax[0] + to[1] * ax[1] + to[2] * ax[2] < 0) to = to.map(x => -x);
+    if (g.band) { lines.push([k, g, held, hand, ax, to, unit(col(M, a, [1, 0, 0], 0))]); continue; }
     const i = o.n++ * 4; o.at.set([...g.at, g.reach ?? .24], i); const far = Math.min(1, (g.most ?? 9) / (Math.hypot(...hand.map((x, r) => x - held[r])) || 1));
     o.by.set([...hand.map((x, r) => (x - held[r]) * k * far), k], i); o.in.set(held, i); o.ax.set(ax, i); o.to.set([...to, g.bone ? 1 : 0], i);
+  }
+  if (lines.length && o.n < TUGS) {
+    const g = lines[0][1], held = lines[0][2], b = o.band = bandAt(fig, M, lines), k = Math.min(1, lines.reduce((s, x) => s + x[0], 0)), [x, T] = along(b, Math.min(LEAD, b.len * .8)), i = o.n++ * 4;
+    o.at.set([...g.at, g.reach ?? .13], i); o.by.set([...x.map((v, r) => (v - held[r]) * k), k], i); o.in.set(held, i); o.ax.set(lines[0][4], i); o.to.set([...T.map(v => -v), 1], i);
   }
   return o;
 }
