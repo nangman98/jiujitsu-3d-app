@@ -4,13 +4,14 @@
 // { on: 'B', at: [x, y, z], along: [x, y, z], by: 'A.hand_r', t: [start, held, held until, free again], reach: metres, most: metres the cloth moves at most (the band around the neck gives little) }
 // with bone: 'lowerarm_l' the held cloth is a sleeve end, bunched into a fist beside the arm; only the gi moves, not the skin in it. build/cuff.py makes these lines.
 // with pants: true and bone: 'thigh_l' or 'calf_l' the held cloth is a fold of the trousers.
+// with belt: true (no bone: the belt bends with both pelvis and spine_01) the held cloth is the belt, pulled a few centimetres off the body into the fist.
 
 // { on: 'B', arm: 'r', at: metres from the wrist towards the elbow, t: [start, held, held until, free again] }: a hand closes round the forearm there. The sleeve is
 // far wider than the arm, so it is pressed onto the arm under the hand and gathers in small folds; build/wrist.py does the same to the cloth the fingers close on (keep the two alike).
 // { on: 'B', leg: 'r', at: metres from the ankle towards the knee, t: ... }: the same for a hand round the ankle. The trouser leg is pressed onto the shin under it; build/ankle.py makes these lines.
 
 // band: true beside bone: the lapel is led round a leg and drawn as a band of its own (band.js); here the corner of the skirt follows its first part.
-import { bandAt, along } from './band.js?v=618447fc21';
+import { bandAt, along } from './band.js?v=2d0ed247b5';
 
 export const TUGS = 4, LEAD = .24;   // LEAD: how far along the band the corner of the skirt reaches (metres)
 const FLAT = .042, FADE = .075;
@@ -35,9 +36,9 @@ void wrap(inout vec3 p, inout vec3 n, int kind){
   n=normalize(u*nu/k+b*(nb/k-nu*amp*9.0*cos(ph)/max(r*k*k,0.01))+a*(na-(dot(w,u)*df+amp*22.0*cos(ph))*nu/k)); }
 // rest: place on the resting body, w: place in the world, R: turn of the skin there, kind: material. n: normal. Gives the shift and the change of the normal.
 void tug(vec3 rest, vec3 w, mat3 R, vec3 n, int kind, inout vec3 pull, inout vec3 slope){
-  if(kind==5) return;
   for(int i=0;i<tugs;i++){
-    if((tugTo[i].w>1.5)!=(kind==2)) continue;   // a fold of the trousers and the jacket do not pull on each other
+    if((tugTo[i].w>2.5)!=(kind==5)) continue;   // a held belt comes away from the jacket under it, and only the belt
+    if((tugTo[i].w>1.5&&tugTo[i].w<2.5)!=(kind==2)) continue;   // a fold of the trousers and the jacket do not pull on each other
     if(tugTo[i].w>0.5&&tugTo[i].w<1.5&&kind!=1&&kind!=3) continue;   // a sleeve is pulled off the arm, the arm stays
     vec3 d=rest-tugAt[i].xyz; float l=length(d), r=tugAt[i].w, u=1.0-max(l-0.015,0.0)/r; if(u<=0.0) continue;
     float f=u*u*(1.7-0.7*u), df=-(3.4*u-2.1*u*u)/r; vec3 D=tugBy[i].xyz; pull+=D*f;
@@ -69,11 +70,12 @@ export function tugUniforms(fig, M, p, list, t) {
       if (o.wn === TUGS) continue; const at = (n) => { const i = fig.names.indexOf(n + '_' + (g.arm || g.leg)) * 3; return [fig.head[i], fig.head[i + 1], fig.head[i + 2]]; }, h = at(g.leg ? 'foot' : 'hand'), a = unit(at(g.leg ? 'calf' : 'lowerarm').map((x, r) => x - h[r])), i = o.wn++ * 4;
       o.wAt.set([...h, g.at], i); o.wAx.set([...a, g.leg ? -k : k], i); o.wIn.set(g.leg ? [0, 0, 0, stayLeg(g.at)] : [a[0] < 0 ? -.0038 : .0038, .0053, -.0119, stay(g.at)], i); continue;   // the sleeve hangs a little below the arm's line
     }
-    const c = g.bone ?? 'spine_03', a = (p * fig.names.length + fig.names.indexOf(c)) * 16, b = ('AB'.indexOf(g.by[0]) * fig.names.length + fig.names.indexOf(g.by.slice(2))) * 16, F = fist(fig, g.by);
-    const held = col(M, a, g.at, 1), hand = col(M, b, F.mid, 1), ax = unit(col(M, a, g.along, 0)); let to = unit(col(M, b, F.line, 0)); if (to[0] * ax[0] + to[1] * ax[1] + to[2] * ax[2] < 0) to = to.map(x => -x);
+    const c = g.belt ? 'pelvis' : g.bone ?? 'spine_03', a = (p * fig.names.length + fig.names.indexOf(c)) * 16, b = ('AB'.indexOf(g.by[0]) * fig.names.length + fig.names.indexOf(g.by.slice(2))) * 16, F = fist(fig, g.by);
+    let held = col(M, a, g.at, 1); if (g.belt) { const q = col(M, (p * fig.names.length + fig.names.indexOf('spine_01')) * 16, g.at, 1); held = held.map((x, r) => (x + q[r]) / 2); }
+    const hand = col(M, b, F.mid, 1), ax = unit(col(M, a, g.along, 0)); let to = unit(col(M, b, F.line, 0)); if (to[0] * ax[0] + to[1] * ax[1] + to[2] * ax[2] < 0) to = to.map(x => -x);
     if (g.band) { lines.push([k, g, held, hand, ax, to, unit(col(M, a, [1, 0, 0], 0))]); continue; }
     const i = o.n++ * 4; o.at.set([...g.at, g.reach ?? .24], i); const far = Math.min(1, (g.most ?? 9) / (Math.hypot(...hand.map((x, r) => x - held[r])) || 1));
-    o.by.set([...hand.map((x, r) => (x - held[r]) * k * far), k], i); o.in.set(held, i); o.ax.set(ax, i); o.to.set([...to, g.pants ? 2 : g.bone ? 1 : 0], i);
+    o.by.set([...hand.map((x, r) => (x - held[r]) * k * far), k], i); o.in.set(held, i); o.ax.set(ax, i); o.to.set([...to, g.belt ? 3 : g.pants ? 2 : g.bone ? 1 : 0], i);
   }
   if (lines.length && o.n < TUGS) {
     const g = lines[0][1], held = lines[0][2], b = o.band = bandAt(fig, M, lines), k = Math.min(1, lines.reduce((s, x) => s + x[0], 0)), [x, T] = along(b, Math.min(LEAD, b.len * .8)), i = o.n++ * 4;

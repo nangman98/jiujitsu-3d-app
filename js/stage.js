@@ -2,9 +2,9 @@
 // The people are figures without a face or hair, one light and one dark, so that the eye stays on the movement and on the hands.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=618447fc21';
-import { Band } from './band.js?v=618447fc21';
-import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=618447fc21';
+import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=2d0ed247b5';
+import { Band } from './band.js?v=2d0ed247b5';
+import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=2d0ed247b5';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -43,7 +43,7 @@ void main(){
       p=mix(p,q,s); n=mix(n,m,s); } }
   if(zone>-0.5&&wraps>0) wrap(p,n,int(mat.x+0.5));
   vec4 w = M*vec4(p,1.0);
-  vec3 pull=vec3(0.0), slope=vec3(0.0); if(zone>-0.5&&tugs>0) tug(pos,w.xyz,mat3(M),normalize(mat3(M)*n),int(mat.x+0.5),pull,slope); w.xyz+=pull;
+  vec3 pull=vec3(0.0), slope=vec3(0.0); if((zone>-0.5||int(mat.x+0.5)==5)&&tugs>0) tug(pos,w.xyz,mat3(M),normalize(mat3(M)*n),int(mat.x+0.5),pull,slope); w.xyz+=pull;
 #ifndef DEPTH
   wpos = w.xyz; n+=flesN.xyz*bent; squeeze=fles.w*bent; wnor = mat3(M)*n; wnor -= slope*length(wnor); moved = length(p-pos); rpos = zone<-1.5?fles.xyz:pos; rnor = zone<-1.5?flesN.xyz:nor; vmat = int(mat.x+0.5);
   vex = vec3(mat.y*0.0003, mat.z/255.0, mat.w*0.008);   // metres to the nearest hem, place across the lapel, metres along it
