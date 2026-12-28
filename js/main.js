@@ -1,8 +1,8 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=e07fe804d6';
-import { INBOX_KEY, sendCorrection } from './inbox.js?v=e07fe804d6';
-import { Stage } from './stage.js?v=e07fe804d6';
-import { jamo, fromKeys } from './hangul.js?v=e07fe804d6';
+import { inflate, Skeleton, Clip } from './clip.js?v=41ec123a3d';
+import { INBOX_KEY, sendCorrection } from './inbox.js?v=41ec123a3d';
+import { Stage } from './stage.js?v=41ec123a3d';
+import { jamo, fromKeys } from './hangul.js?v=41ec123a3d';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
