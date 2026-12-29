@@ -1,8 +1,8 @@
 // OSS (주짓수 3D): technique list, playback, camera, look picker, memos.
-import { inflate, Skeleton, Clip } from './clip.js?v=2ead232e33';
-import { INBOX_KEY, sendCorrection } from './inbox.js?v=2ead232e33';
-import { Stage } from './stage.js?v=2ead232e33';
-import { jamo, fromKeys } from './hangul.js?v=2ead232e33';
+import { inflate, Skeleton, Clip } from './clip.js?v=1d8147449b';
+import { INBOX_KEY, sendCorrection } from './inbox.js?v=1d8147449b';
+import { Stage } from './stage.js?v=1d8147449b';
+import { jamo, fromKeys } from './hangul.js?v=1d8147449b';
 
 // The public copy is stamped with a version (tools/make_public.py). Every file is asked for with it, so a new release is never mixed with
 // files the browser kept from the one before, and a page that was left open, or kept by the phone, moves to the new release by itself.
@@ -71,11 +71,25 @@ function savePrefs() {
 }
 
 // ---------- data ----------
-async function loadClip(id) {
-  if (!clips.has(id)) clips.set(id, inflate(ver(`data/anim/${id}.json`)).then(b => new Clip(b)).catch(e => { clips.delete(id); throw e; }));
-  return clips.get(id);
+async function loadClip(id, from = 'anim') {
+  const k = `${from}/${id}`; if (!clips.has(k)) clips.set(k, inflate(ver(`data/${k}.json`)).then(b => new Clip(b)).catch(e => { clips.delete(k); throw e; }));
+  return clips.get(k);
 }
 // in shorts a technique shows its no-gi variant (clip and captions under <id>_nogi), when one was made
+// Techniques drawn with the body made from the bones up (build/anat): it has joints of its own, so figure and clip come together from data/anat.
+// Everybody else keeps the first body, and so do these when the new files cannot be had.
+const ANAT = new Set(['armbar']); const bodies = { '': { dir: '' } }; let body = bodies[''], anat = null;
+function wearBody(b) {
+  if (body === b) return; b.stage.quality(stage.level); body = b; ({ stage, skel, fig } = b); fitIdx = null; applyLook();
+}
+async function bodyClip(id) {
+  if (ANAT.has(id)) try {
+    anat ||= Promise.all([fetch(ver('data/anat/figure.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }), inflate(ver('data/anat/figure.z.json'))])
+      .then(([f, buf]) => ({ dir: 'anat/', fig: f, stage: new Stage($('gl'), f, buf), skel: new Skeleton(f) })).catch(e => { anat = null; throw e; });
+    const [b, c] = await Promise.all([anat, loadClip(id, 'anat')]); return [b, c];
+  } catch (e) { console.warn('new body', e); }
+  return [bodies[''], await loadClip(id)];
+}
 const clipOf = (x) => (S.wear && S.motion[x.id + '_nogi']) ? x.id + '_nogi' : x.id;
 function rewear() { if (S.cur?.has3d && S.clipId && clipOf(S.cur) !== S.clipId) select(S.cur.id); else if (S.cur) renderHead(); }
 function index() {
@@ -99,9 +113,9 @@ async function select(id) {
   renderHead(); renderCoach(); markList(); savePrefs(); poke();
   try {
     if (x.has3d) {
-      veil('동작을 불러오는 중'); const c = await loadClip(cid); if (token !== S.load) return;
+      veil('동작을 불러오는 중'); const [b, c] = await bodyClip(cid); if (token !== S.load) return; wearBody(b);
       S.clip = c; S.track = track(c); S.steps = S.motion[cid]; S.solo = (S.motion._solo || []).includes(cid); S.ktimes = S.steps.map(s => c.times[Math.min(s.key, c.times.length - 1)]);
-    } else { if (!idle) { veil('불러오는 중'); idle = await loadClip('doubleleg'); } if (token !== S.load) return; }
+    } else { if (!idle) { veil('불러오는 중'); idle = await loadClip('doubleleg'); } if (token !== S.load) return; wearBody(bodies['']); }
     veil(null);
   } catch (e) { if (token === S.load) veil('동작 파일을 불러오지 못했어요. 연결을 확인하고 다시 눌러 주세요'); return; }
   aim(true); renderPoses(); renderCoach(); poke();
@@ -344,10 +358,9 @@ function renderView() {
 function veil(text) { $('veil').hidden = !text; if (text) $('veil').textContent = text; }
 
 // ---------- look picker ----------
-let nogi = null;
 // the figure in shorts is only fetched when it is chosen; until it is there people stay in the gi
 function applyLook() {
-  if (S.wear && !stage.body.nogi) nogi ||= inflate(ver('data/nogi.z.json')).then(b => { stage.addNogi(b); applyLook(); }).catch(() => { nogi = null; S.wear = 0; applyLook(); rewear(); savePrefs(); if (!$('look').hidden) renderLook(); tip('노기 복장을 받지 못했습니다. 연결을 확인하고 다시 골라 주세요.', 4000); });
+  const own = body; if (S.wear && !stage.body.nogi) own.nogi ||= inflate(ver(`data/${own.dir}nogi.z.json`)).then(b => { own.stage.addNogi(b); applyLook(); }).catch(() => { own.nogi = null; S.wear = 0; applyLook(); rewear(); savePrefs(); if (!$('look').hidden) renderLook(); tip('노기 복장을 받지 못했습니다. 연결을 확인하고 다시 골라 주세요.', 4000); });
   stage.studio = S.studio; for (const b of $('backs').children) b.setAttribute('aria-pressed', (b.dataset.studio === '1') === S.studio);
   ['A', 'B'].forEach((w, i) => { const p = S.look[w]; stage.look[i] = { wear: S.wear ? 'nogi' : 'gi', skin: SKIN[i], gi: GI[p.gi][2], belt: BELT[p.belt][2], bar: p.belt === 4 ? [.42, .012, .012] : [.010, .010, .012], grau: p.grau }; });
   drawPoses(); shown = false;
@@ -606,7 +619,7 @@ async function start(saved) {
     const json = (u) => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); });
     const [cat, motion, f, buf] = await Promise.all([json(ver('data/catalog.json')), json(ver('data/motion.json')), json(ver('data/figure.json')), inflate(ver('data/figure.z.json'))]);
     S.cats = cat.categories; S.techs = cat.techniques; S.motion = motion; fig = f;
-    stage = new Stage($('gl'), fig, buf); skel = new Skeleton(fig); M = new Float32Array(2 * fig.names.length * 16);
+    stage = new Stage($('gl'), fig, buf); skel = new Skeleton(fig); M = new Float32Array(2 * fig.names.length * 16); Object.assign(bodies[''], { stage, skel, fig });
     if (compact.matches && matchMedia('(pointer: coarse)').matches) stage.quality(1);
   } catch (e) { veil(String(e.message || e).includes('WebGL') || String(e.message || e).includes('브라우저') ? e.message : '앱을 불러오지 못했어요. 연결을 확인하고 새로 고쳐 주세요'); console.error(e); return; }
   for (const c of S.cats) { const o = el('option', null, c.ko); o.value = c.id; $('add-cat').append(o); }

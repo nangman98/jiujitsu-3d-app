@@ -23,7 +23,8 @@ const SHAPE = {
   shoulder: (s, c, a) => [.011 * bell(s, .055, .050) * (.4 + .6 * Math.max(-c, 0)), 0, 0, .8 * bell(s, .01, .07)],
 };
 
-export function growFlesh(fig, P, N, ji, jw, tri) {
+// shapes: the figure brings learned shapes of its own for skin and cloth (build/anat); then only the count of cloth pushed together is taken from here, for the creases
+export function growFlesh(fig, P, N, ji, jw, tri, shapes = false) {
   const nv = fig.nv, at = (n) => { const i = fig.names.indexOf(n) * 3; return [fig.head[i], fig.head[i + 1], fig.head[i + 2]]; }, id = new Int8Array(nv).fill(-1), off = new Float32Array(nv * 3), D = new Int8Array(nv * 4), DN = new Int8Array(nv * 4), rest = [];
   const best = new Float32Array(nv);
   JOINTS.forEach((J, k) => {
@@ -35,7 +36,7 @@ export function growFlesh(fig, P, N, ji, jw, tri) {
       if (J.kind === 'shoulder') w *= clamp(wl * 1.6); if (w < .05) continue;
       const p = [P[v * 3] - m[0], P[v * 3 + 1] - m[1], P[v * 3 + 2] - m[2]], low = dot(p, ax) > 0, d = low ? l : u, s = dot(p, d), ra = p.map((x, r) => x - d[r] * s), R = norm(ra), c = dot(R, inn), a = Math.abs(dot(R, side)), f = SHAPE[J.kind](s, c, a), size = Math.hypot(...f) * w;
       if (size <= best[v]) continue; best[v] = size; id[v] = k; const sg = Math.sign(dot(R, side));
-      for (let r = 0; r < 3; r++) off[v * 3 + r] = (R[r] * f[0] + inn[r] * f[1] + side[r] * sg * f[2]) * w * 1.3;
+      for (let r = 0; r < 3; r++) off[v * 3 + r] = shapes ? 0 : (R[r] * f[0] + inn[r] * f[1] + side[r] * sg * f[2]) * w * 1.3;
       D[v * 4 + 3] = Math.round(clamp(f[3] * w) * 127);
     }
   });

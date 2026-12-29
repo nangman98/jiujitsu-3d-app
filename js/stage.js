@@ -2,20 +2,20 @@
 // The people are figures without a face or hair, one light and one dark, so that the eye stays on the movement and on the hands.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=2ead232e33';
-import { Band } from './band.js?v=2ead232e33';
-import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=2ead232e33';
+import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=1d8147449b';
+import { Band } from './band.js?v=1d8147449b';
+import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=1d8147449b';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 `;
 
-const skinV = (depthOnly) => HEAD + (depthOnly ? '#define DEPTH\n' : '') + `
+const skinV = (depthOnly, skinShapes) => HEAD + (depthOnly ? '#define DEPTH\n' : '') + (skinShapes ? '#define SHAPES\n' : '') + `
 uniform mat4 viewProj; uniform mat4 bones[52];
-uniform sampler2D foldPos; uniform sampler2D foldNor; uniform vec4 fold[30];   // fold shapes of the cloth and how strong each one is in this pose
+uniform sampler2D foldPos; uniform sampler2D foldNor; uniform vec4 fold[${skinShapes ? 60 : 30}];   // fold shapes of the cloth (then those of the skin) and how strong each one is in this pose
 layout(location=6) in vec4 fles; layout(location=7) in vec4 flesN; layout(location=8) in float joint; uniform float flex[${COUNT}];   // what bending does to flesh and cloth (flesh.js)
 ${TUG_V}
-layout(location=5) in float zone;                                              // -1: no cloth, 0..3: a sleeve or a leg, 4: torso only
+layout(location=5) in float zone;                                              // -1: no cloth, 0..3: a sleeve or a leg, 4: torso only; 5..9: the same for skin that has shapes of its own
 layout(location=0) in vec3 pos; layout(location=1) in vec3 nor; layout(location=2) in vec4 jidx; layout(location=3) in vec4 jwgt; layout(location=4) in vec4 mat;
 uniform float headJ;                                                           // nobody has a face: what the head bone carries is drawn as a smooth egg
 const vec3 EGGC=vec3(0.0,-0.050,1.650), EGGR=vec3(0.080,0.104,0.119); const float NOSE=0.019;
@@ -28,24 +28,33 @@ out vec3 wpos; out vec3 wnor; out vec3 rpos; out vec3 rnor; out vec3 vex; out fl
 void main(){
   mat4 M = bones[int(jidx.x)]*jwgt.x + bones[int(jidx.y)]*jwgt.y + bones[int(jidx.z)]*jwgt.z + bones[int(jidx.w)]*jwgt.w;
   vec3 p = pos, n = nor;
-  if(zone>-0.5){ int z=int(zone+0.5)*3, id=gl_VertexID*24, W=textureSize(foldPos,0).x;
-    for(int k=z>=12?12:0;k<24;k++){ ivec2 c=ivec2((id+k)%W,(id+k)/W); int b=k<12?z:12; int j=k<12?k:k-12; float f=fold[b+j/4][j%4];
+  bool cloth=zone>-0.5&&zone<4.5;
+  if(zone>-0.5){ int s=cloth?0:1, z=int(zone+0.5)*3-15*s, id=gl_VertexID*24, W=textureSize(foldPos,0).x;
+    for(int k=z>=12?12:0;k<24;k++){ ivec2 c=ivec2((id+k)%W,(id+k)/W); int b=(k<12?z:12)+30*s; int j=k<12?k:k-12; float f=fold[b+j/4][j%4];
       p+=texelFetch(foldPos,c,0).xyz*f; 
 #ifndef DEPTH
-      n+=texelFetch(foldNor,c,0).xyz*fold[b+15+j/4][j%4]*1.5;
+      n+=texelFetch(foldNor,c,0).xyz*fold[b+15+j/4][j%4]*(s>0?1.0:${skinShapes ? '1.2' : '1.5'});
 #endif
     } }
+  vec3 off=p-pos;
   float bent=joint<-0.5?0.0:flex[int(joint+0.5)]; p+=fles.xyz*${REACH}*bent;
   if(mat.x<0.5||mat.x>3.5&&mat.x<4.5){ float s=smoothstep(0.45,0.95,dot(jwgt,vec4(equal(jidx,vec4(headJ)))));
     if(s>0.0){ vec3 u=normalize((p-EGGC)/EGGR); float k=mat.x>3.5?0.93:1.0;                                             // the eyes stay inside
       vec3 a=normalize(cross(abs(u.z)>0.9?vec3(1.0,0.0,0.0):vec3(0.0,0.0,1.0),u)), b=cross(u,a), q=eggAt(u,k);
       vec3 m=normalize(cross(eggAt(normalize(u+a*0.03),k)-q,eggAt(normalize(u+b*0.03),k)-q)); if(dot(m,u)<0.0) m=-m;
       p=mix(p,q,s); n=mix(n,m,s); } }
-  if(zone>-0.5&&wraps>0) wrap(p,n,int(mat.x+0.5));
+  if(cloth&&wraps>0) wrap(p,n,int(mat.x+0.5));
+#ifdef SHAPES
+  // the shapes are stored in the turned frame of the joint, without the squeeze that blending puts into it (drape.py turn)
+  vec3 rx=normalize(M[0].xyz), ry=normalize(M[1].xyz-rx*dot(M[1].xyz,rx)); mat3 R=mat3(rx,ry,cross(rx,ry));
+  vec4 w = M*vec4(p,1.0); w.xyz+=R*off-mat3(M)*off; mat3 N3=R;
+#else
+  mat3 N3=mat3(M);
   vec4 w = M*vec4(p,1.0);
-  vec3 pull=vec3(0.0), slope=vec3(0.0); if((zone>-0.5||int(mat.x+0.5)==5)&&tugs>0) tug(pos,w.xyz,mat3(M),normalize(mat3(M)*n),int(mat.x+0.5),pull,slope); w.xyz+=pull;
+#endif
+  vec3 pull=vec3(0.0), slope=vec3(0.0); if((cloth||int(mat.x+0.5)==5)&&tugs>0) tug(pos,w.xyz,mat3(M),normalize(mat3(M)*n),int(mat.x+0.5),pull,slope); w.xyz+=pull;
 #ifndef DEPTH
-  wpos = w.xyz; n+=flesN.xyz*bent; squeeze=fles.w*bent; wnor = mat3(M)*n; wnor -= slope*length(wnor); moved = length(p-pos); rpos = zone<-1.5?fles.xyz:pos; rnor = zone<-1.5?flesN.xyz:nor; vmat = int(mat.x+0.5);
+  wpos = w.xyz; n+=flesN.xyz*bent; squeeze=fles.w*bent; wnor = N3*n; wnor -= slope*length(wnor); moved = length(p-pos); rpos = zone<-1.5?fles.xyz:pos; rnor = zone<-1.5?flesN.xyz:nor; vmat = int(mat.x+0.5);
   vex = vec3(mat.y*0.0003, mat.z/255.0, mat.w*0.008);   // metres to the nearest hem, place across the lapel, metres along it
 #endif
   gl_Position = viewProj*vec4(w.xyz,1.0);
@@ -331,18 +340,19 @@ export class Stage {
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('이 기기에서는 3D 화면(WebGL2)을 켤 수 없어요');
     this.gl = gl; this.canvas = canvas; this.fig = fig; this.nb = fig.names.length;
-    this.skin = program(gl, skinV(false), SKIN_F); this.depth = program(gl, skinV(true), DEPTH_F); this.mat = program(gl, MAT_V, MAT_F); this.flat = program(gl, MAT_V, DEPTH_F);
+    this.shapes = fig.folds.zones.length > 5;                                    // the body made from the bones up brings learned shapes for the skin as well
+    this.skin = program(gl, skinV(false, this.shapes), SKIN_F); this.depth = program(gl, skinV(true, this.shapes), DEPTH_F); this.mat = program(gl, MAT_V, MAT_F); this.flat = program(gl, MAT_V, DEPTH_F);
     this.hall = program(gl, HALL_V, HALL_F); this.near = program(gl, FULL_V, NEAR_F); this.smooth = program(gl, FULL_V, SMOOTH_F);
     const nv = fig.nv, nt = fig.nt; let o = 0;
     const part = (bytes) => { const v = new Uint8Array(buf, o, bytes); o += bytes + (-bytes & 3); return v; };
     const pos = part(nv * 12), nor = part(nv * 8), ji = part(nv * 4), jw = part(nv * 8), mt = part(nv * 4), tri = part(nt * 6);
-    const P = new Float32Array(pos.slice().buffer), Nq = new Int16Array(nor.slice().buffer), T = new Uint16Array(tri.slice().buffer), folds = this.unfold(new Int8Array(buf, o), P, T, mt);
-    for (let i = 0; i < nv; i++) if (folds.zone[i] >= 0) for (let r = 0; r < 3; r++) Nq[i * 4 + r] = Math.round(folds.N[i * 3 + r] * 32767);
+    const P = new Float32Array(pos.slice().buffer), Nq = new Int16Array(nor.slice().buffer), T = new Uint16Array(tri.slice().buffer), folds = this.unfold(new Int8Array(buf, o), P, T, nv);
+    for (let i = 0; i < nv; i++) if (folds.zone[i] >= 0 && folds.zone[i] < 5) for (let r = 0; r < 3; r++) Nq[i * 4 + r] = Math.round(folds.N[i * 3 + r] * 32767);
     const attr = this.attr = (loc, data, size, type, norm, stride) => {
       const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, type, norm, stride, 0);
     };
-    this.body = { gi: this.figure({ nv, nt, P, N: Nq, ji, jw, mt, T, zone: folds.zone }) };
+    this.body = { gi: this.figure({ nv, nt, P, N: Nq, ji, jw, mt, T, folds }) };
     this.floor = gl.createVertexArray(); gl.bindVertexArray(this.floor);
     attr(0, new Float32Array([-14, -14, 0, 14, -14, 0, 14, 14, 0, -14, -14, 0, 14, 14, 0, -14, 14, 0]), 3, gl.FLOAT, false, 12);
     gl.bindVertexArray(null);
@@ -360,28 +370,28 @@ export class Stage {
     this.quality(2);
   }
   // Puts one figure on the graphics card. P, N, T: places, normals, triangles; ji, jw: bones and weights; mt: four bytes for the shader; zone: folds it takes part in
-  figure({ nv, nt, P, N, ji, jw, mt, T, zone }) {
+  figure({ nv, nt, P, N, ji, jw, mt, T, folds }) {
     const gl = this.gl, vao = gl.createVertexArray(), attr = this.attr; gl.bindVertexArray(vao);
-    attr(0, P, 3, gl.FLOAT, false, 12); attr(1, N, 3, gl.SHORT, true, 8); attr(2, ji, 4, gl.UNSIGNED_BYTE, false, 4); attr(3, jw, 4, gl.UNSIGNED_SHORT, true, 8); attr(4, mt, 4, gl.UNSIGNED_BYTE, false, 4); attr(5, zone, 1, gl.BYTE, false, 1);
-    const fl = growFlesh({ ...this.fig, nv }, P, N, ji, new Uint16Array(jw.slice().buffer), T); attr(6, fl.D, 4, gl.BYTE, true, 4); attr(7, fl.DN, 4, gl.BYTE, true, 4); attr(8, fl.id, 1, gl.BYTE, false, 1);
+    attr(0, P, 3, gl.FLOAT, false, 12); attr(1, N, 3, gl.SHORT, true, 8); attr(2, ji, 4, gl.UNSIGNED_BYTE, false, 4); attr(3, jw, 4, gl.UNSIGNED_SHORT, true, 8); attr(4, mt, 4, gl.UNSIGNED_BYTE, false, 4); attr(5, folds.zone, 1, gl.BYTE, false, 1);
+    const fl = growFlesh({ ...this.fig, nv }, P, N, ji, new Uint16Array(jw.slice().buffer), T, this.shapes); attr(6, fl.D, 4, gl.BYTE, true, 4); attr(7, fl.DN, 4, gl.BYTE, true, 4); attr(8, fl.id, 1, gl.BYTE, false, 1);
     this.joints = fl.rest; this.flex ||= [new Float32Array(COUNT), new Float32Array(COUNT)];
-    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, T, gl.STATIC_DRAW); gl.bindVertexArray(null); return { vao, count: nt * 3 };
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, T, gl.STATIC_DRAW); gl.bindVertexArray(null); return { vao, count: nt * 3, tex: folds.tex, nlim: folds.nlim };
   }
   // The figure without a gi (nogi.z.json), loaded when somebody chooses it. A look with wear: 'nogi' uses it from then on.
   addNogi(buf) {
     const [nv, nt] = new Uint32Array(buf, 0, 2); let o = 8; const part = (n) => { const v = new Uint8Array(buf, o, n).slice(); o += n + (-n & 3); return v; };
     const P = new Float32Array(part(nv * 12).buffer), N = new Int16Array(part(nv * 8).buffer), ji = part(nv * 4), jw = part(nv * 8), mt = part(nv * 4), T = new Uint16Array(part(nt * 6).buffer);
-    this.body.nogi = this.figure({ nv, nt, P, N, ji, jw, mt, T, zone: new Int8Array(nv).fill(-1) });
+    this.body.nogi = this.figure({ nv, nt, P, N, ji, jw, mt, T, folds: this.shapes ? this.unfold(new Int8Array(buf, o), P, T, nv) : { zone: new Int8Array(nv).fill(-1), tex: this.body.gi.tex, nlim: this.body.gi.nlim } });
   }
   // Hands that hold cloth in this clip (motion.json _tugs) and the moment shown; the cloth then follows the hand (tug.js).
   setTugs(list, t) { this.tugs = list || []; this.tugT = t; }
   cloth(pr, p) { setTugUniforms(this.gl, pr.u, this.tugU[p]); }
   // draws person p with the program in use
-  person(p, u) { const b = this.body[this.look[p].wear] || this.body.gi, gl = this.gl; gl.bindVertexArray(b.vao); gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0); if (this.tugU[p].band && b === this.body.gi) this.bands[p].draw(u); }
+  person(p, u) { const b = this.body[this.look[p].wear] || this.body.gi, gl = this.gl; b.tex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE2 + i); gl.bindTexture(gl.TEXTURE_2D, t); }); gl.activeTexture(gl.TEXTURE0); gl.bindVertexArray(b.vao); gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0); if (this.tugU[p].band && b === this.body.gi) this.bands[p].draw(u); }
   // The folds of the gi. After the figure the file holds, per cloth vertex, 12 fold shapes of its sleeve or leg and 12 of the torso (signed bytes).
-  // Returns the zone of each vertex and the resting normals; fills two textures with the shapes and with the change of the normals each one causes.
-  unfold(b, P, T, mt) {
-    const gl = this.gl, F = this.fig.folds, nv = this.fig.nv, K = 12, W = 2048, rows = Math.ceil(nv * 24 / W), zone = new Int8Array(b.buffer, b.byteOffset, nv).slice(), D = new Int8Array(W * rows * 3), DN = new Int8Array(W * rows * 3); let o = nv + (-nv & 3);
+  // Skin with shapes of its own (zones 5 to 9) is stored the same way. Returns the zone of each vertex and the resting normals; fills two textures with the shapes and with the change of the normals each one causes.
+  unfold(b, P, T, nv) {
+    const gl = this.gl, F = this.fig.folds, K = 12, W = 2048, rows = Math.ceil(nv * 24 / W), zone = new Int8Array(b.buffer, b.byteOffset, nv).slice(), D = new Int8Array(W * rows * 3), DN = new Int8Array(W * rows * 3); let o = nv + (-nv & 3);
     for (let k = 0; k < 24; k++) for (let r = 0; r < 3; r++) { let a = 0; for (let v = 0; v < nv; v++) if (zone[v] >= 0) { a = (a + b[o++]) << 24 >> 24; D[(v * 24 + k) * 3 + r] = a; } }     // stored as steps from vertex to vertex
     const cloth = []; for (let t = 0; t < T.length; t += 3) if (zone[T[t]] >= 0) cloth.push(T[t], T[t + 1], T[t + 2]);
     const tri = Uint16Array.from(cloth), Q = new Float32Array(nv * 3), normals = (out) => {
@@ -392,25 +402,25 @@ export class Stage {
       }
       for (let i = 0; i < out.length; i += 3) { const l = Math.hypot(out[i], out[i + 1], out[i + 2]) || 1; out[i] /= l; out[i + 1] /= l; out[i + 2] /= l; }
       return out; };
-    Q.set(P); const N = normals(new Float32Array(nv * 3)), N1 = new Float32Array(nv * 3); this.nlim = new Float32Array(24);
+    Q.set(P); const N = normals(new Float32Array(nv * 3)), N1 = new Float32Array(nv * 3), nlim = new Float32Array(48);
     for (let k = 0; k < 24; k++) {
-      const s = F.lim[k < K ? 0 : 1][k % K] / 127; for (let v = 0; v < nv; v++) if (zone[v] >= 0) for (let r = 0; r < 3; r++) Q[v * 3 + r] = P[v * 3 + r] + D[(v * 24 + k) * 3 + r] * s;
-      normals(N1); let m = 1e-6; for (let i = 0; i < N.length; i++) { N1[i] -= N[i]; const a = Math.abs(N1[i]); if (a > m) m = a; }
-      m = Math.min(m, .8); this.nlim[k] = m; for (let v = 0; v < nv; v++) if (zone[v] >= 0) for (let r = 0; r < 3; r++) DN[(v * 24 + k) * 3 + r] = Math.round(Math.max(-1, Math.min(1, N1[v * 3 + r] / m)) * 127);
+      const s = [0, 2].map(g => (F.lim[g + (k < K ? 0 : 1)]?.[k % K] || 0) / 127); for (let v = 0; v < nv; v++) if (zone[v] >= 0) for (let r = 0; r < 3; r++) Q[v * 3 + r] = P[v * 3 + r] + D[(v * 24 + k) * 3 + r] * s[zone[v] > 4 ? 1 : 0];
+      normals(N1); const m = [1e-6, 1e-6]; for (let v = 0; v < nv; v++) { const g = zone[v] > 4 ? 1 : 0; for (let i = v * 3; i < v * 3 + 3; i++) { N1[i] -= N[i]; m[g] = Math.max(m[g], Math.abs(N1[i])); } }
+      m.forEach((x, g) => { m[g] = nlim[g * 24 + k] = Math.min(x, .8); }); for (let v = 0; v < nv; v++) if (zone[v] >= 0) { const g = m[zone[v] > 4 ? 1 : 0]; for (let r = 0; r < 3; r++) DN[(v * 24 + k) * 3 + r] = Math.round(Math.max(-1, Math.min(1, N1[v * 3 + r] / g)) * 127); }
     }
-    this.ftex = [D, DN].map(d => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGB8_SNORM, W, rows); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, rows, gl.RGB, gl.BYTE, d);
+    const tex = [D, DN].map(d => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGB8_SNORM, W, rows); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, rows, gl.RGB, gl.BYTE, d);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); return t; });
-    this.fw = [new Float32Array(120), new Float32Array(120)];
-    return { zone, N };
+    this.fw ||= [0, 1].map(() => new Float32Array(this.shapes ? 240 : 120));
+    return { zone, N, tex, nlim };
   }
   // Strength of every fold shape for person p, from the joint angles (small networks trained in build/folds.py).
   foldWeights(M, p) {
-    const F = this.fig.folds, C = this.fig.C, par = this.fig.par, w = this.fw[p], R = (i) => { const m = (p * this.nb + i) * 16, a = []; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) a.push(M[m + r] * C[i * 9 + c * 3] + M[m + 4 + r] * C[i * 9 + c * 3 + 1] + M[m + 8 + r] * C[i * 9 + c * 3 + 2]); return a; };
+    const F = this.fig.folds, C = this.fig.C, par = this.fig.par, w = this.fw[p], nlim = (this.body[this.look[p].wear] || this.body.gi).nlim, R = (i) => { const m = (p * this.nb + i) * 16, a = []; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) a.push(M[m + r] * C[i * 9 + c * 3] + M[m + 4 + r] * C[i * 9 + c * 3 + 1] + M[m + 8 + r] * C[i * 9 + c * 3 + 2]); return a; };
     const root = R(0), cache = {}; const local = (i) => cache[i] ||= (() => { const a = R(par[i]), b = R(i), o = []; for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) o.push(a[r] * b[c] + a[3 + r] * b[3 + c] + a[6 + r] * b[6 + c]); return o; })();
     F.zones.forEach((z, zi) => {
       const f = z.j.flatMap(local).concat(root.slice(6)), n = f.length, h = new Float32Array(F.H);
       for (let i = 0; i < F.H; i++) { let a = z.b1[i]; for (let k = 0; k < n; k++) a += z.W1[i * n + k] * (f[k] - z.m[k]) / z.s[k]; h[i] = Math.tanh(a); }
-      for (let k = 0; k < 12; k++) { let a = z.b2[k]; for (let i = 0; i < F.H; i++) a += z.W2[k * F.H + i] * h[i]; a = Math.max(-3, Math.min(3, a)); w[zi * 12 + k] = a * F.lim[zi < 4 ? 0 : 1][k]; w[60 + zi * 12 + k] = a * this.nlim[(zi < 4 ? 0 : 12) + k]; }
+      for (let k = 0; k < z.b2.length; k++) { let a = z.b2[k]; for (let i = 0; i < F.H; i++) a += z.W2[k * F.H + i] * h[i]; a = Math.max(-3, Math.min(3, a)); const g = zi > 4 ? 1 : 0, z5 = zi - g * 5, o = g * 120 + z5 * 12 + k, t = z5 < 4 ? 0 : 1; w[o] = a * F.lim[g * 2 + t][k]; w[o + 60] = a * nlim[g * 24 + t * 12 + k]; }
     });
     return w;
   }
@@ -482,7 +492,7 @@ export class Stage {
     const viewProj = mul(perspective(cam.tanH, cam.tanV, .08, 40, cam.shiftY || 0), lookAt(cam.eye, cam.at));
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.frontFace(mirror ? gl.CW : gl.CCW);
 
-    const foldTex = (pr) => { this.ftex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE2 + i); gl.bindTexture(gl.TEXTURE_2D, t); }); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(pr.u.foldPos, 2); if (pr.u.foldNor) gl.uniform1i(pr.u.foldNor, 3); };
+    const foldTex = (pr) => { gl.uniform1i(pr.u.foldPos, 2); if (pr.u.foldNor) gl.uniform1i(pr.u.foldNor, 3); };
     this.tugU = [0, 1].map(p => tugUniforms(this.fig, M, p, people > 1 ? this.tugs || [] : [], this.tugT)); this.bands ||= []; this.tugU.forEach((q, p) => { if (q.band) (this.bands[p] ||= new Band(gl)).shape(q.band); });
     for (let p = 0; p < people; p++) { this.foldWeights(M, p); bend(this.joints, M, p, nb, this.flex[p]); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sfbo); gl.viewport(0, 0, this.sres, this.sres); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
