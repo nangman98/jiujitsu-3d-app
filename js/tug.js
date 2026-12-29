@@ -11,7 +11,7 @@
 // { on: 'B', leg: 'r', at: metres from the ankle towards the knee, t: ... }: the same for a hand round the ankle. The trouser leg is pressed onto the shin under it; build/ankle.py makes these lines.
 
 // band: true beside bone: the lapel is led round a leg and drawn as a band of its own (band.js); here the corner of the skirt follows its first part.
-import { bandAt, along } from './band.js?v=3091bb2435';
+import { bandAt, along } from './band.js?v=f52c644f9c';
 
 export const TUGS = 4, LEAD = .24;   // LEAD: how far along the band the corner of the skirt reaches (metres)
 const FLAT = .042, FADE = .075;
