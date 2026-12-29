@@ -2,9 +2,9 @@
 // The people are figures without a face or hair, one light and one dark, so that the eye stays on the movement and on the hands.
 // Space is in metres with z up. Person 0 is the one doing the technique, person 1 the partner.
 
-import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=d0b1c3c141';
-import { Band } from './band.js?v=d0b1c3c141';
-import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=d0b1c3c141';
+import { TUG_V, tugUniforms, setTugUniforms } from './tug.js?v=70124e0e61';
+import { Band } from './band.js?v=70124e0e61';
+import { growFlesh, bend, REACH, COUNT } from './flesh.js?v=70124e0e61';
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
